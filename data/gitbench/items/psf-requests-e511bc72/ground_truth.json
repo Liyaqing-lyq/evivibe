@@ -1,0 +1,187 @@
+{
+  "repo": "psf/requests",
+  "commit": "e511bc72777a94c45d004e010c597925092e1efe",
+  "parent": "5691f596134c2feb121e595c77a0178921fcce61",
+  "message": "Fix mutability issues with headers input types (#7431)",
+  "date": "2026-05-13T19:16:50Z",
+  "html_url": "https://github.com/psf/requests/commit/e511bc72777a94c45d004e010c597925092e1efe",
+  "risk_score": 0,
+  "files": [
+    {
+      "path": "src/requests/_types.py",
+      "hunks": [
+        {
+          "old_start": 109,
+          "new_start": 109,
+          "removed": [
+            {
+              "line": 112,
+              "text": "    HeadersType: TypeAlias = CaseInsensitiveDict[str] | Mapping[str, str | bytes]"
+            },
+            {
+              "line": 113,
+              "text": "    HeadersUpdateType: TypeAlias = Mapping[str, str | bytes | None]"
+            }
+          ],
+          "added": [
+            {
+              "line": 112,
+              "text": "    HeadersType: TypeAlias = MutableMapping[str, str | bytes] | None"
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 151,
+          "new_start": 150,
+          "removed": [
+            {
+              "line": 154,
+              "text": "        headers: Mapping[str, str | bytes] | None"
+            }
+          ],
+          "added": [
+            {
+              "line": 153,
+              "text": "        headers: HeadersType"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 112,
+          "text": "    HeadersType: TypeAlias = CaseInsensitiveDict[str] | Mapping[str, str | bytes]"
+        },
+        {
+          "line": 113,
+          "text": "    HeadersUpdateType: TypeAlias = Mapping[str, str | bytes | None]"
+        },
+        {
+          "line": 154,
+          "text": "        headers: Mapping[str, str | bytes] | None"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 112,
+          "text": "    HeadersType: TypeAlias = MutableMapping[str, str | bytes] | None"
+        },
+        {
+          "line": 153,
+          "text": "        headers: HeadersType"
+        }
+      ]
+    },
+    {
+      "path": "src/requests/models.py",
+      "hunks": [
+        {
+          "old_start": 83,
+          "new_start": 83,
+          "removed": [],
+          "added": [
+            {
+              "line": 86,
+              "text": "    from collections.abc import MutableMapping"
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 310,
+          "new_start": 311,
+          "removed": [
+            {
+              "line": 313,
+              "text": "    headers: CaseInsensitiveDict[str] | Mapping[str, str | bytes] | None"
+            }
+          ],
+          "added": [
+            {
+              "line": 314,
+              "text": "    headers: MutableMapping[str, str | bytes]"
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 322,
+          "new_start": 323,
+          "removed": [
+            {
+              "line": 325,
+              "text": "        headers: Mapping[str, str | bytes] | None = None,"
+            }
+          ],
+          "added": [
+            {
+              "line": 326,
+              "text": "        headers: _t.HeadersType = None,"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 313,
+          "text": "    headers: CaseInsensitiveDict[str] | Mapping[str, str | bytes] | None"
+        },
+        {
+          "line": 325,
+          "text": "        headers: Mapping[str, str | bytes] | None = None,"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 86,
+          "text": "    from collections.abc import MutableMapping"
+        },
+        {
+          "line": 314,
+          "text": "    headers: MutableMapping[str, str | bytes]"
+        },
+        {
+          "line": 326,
+          "text": "        headers: _t.HeadersType = None,"
+        }
+      ]
+    },
+    {
+      "path": "src/requests/sessions.py",
+      "hunks": [
+        {
+          "old_start": 560,
+          "new_start": 560,
+          "removed": [
+            {
+              "line": 563,
+              "text": "        headers: Mapping[str, str | bytes] | None = None,"
+            }
+          ],
+          "added": [
+            {
+              "line": 563,
+              "text": "        headers: _t.HeadersType = None,"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 563,
+          "text": "        headers: Mapping[str, str | bytes] | None = None,"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 563,
+          "text": "        headers: _t.HeadersType = None,"
+        }
+      ]
+    }
+  ]
+}

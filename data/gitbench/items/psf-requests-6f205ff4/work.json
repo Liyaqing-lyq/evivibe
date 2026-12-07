@@ -1,0 +1,12 @@
+{
+  "work_id": "psf-requests-6f205ff4",
+  "title": "psf/requests @ 6f205ff4 — Fix `_encode_files` detection for `__getattr__`-based file wrappers (#7502)",
+  "author": "human-open-source",
+  "ai_tools": [],
+  "requirement": "This is the pre-fix version of a real human-written open-source project. A later commit fixed defects in it. Original fix commit message: Fix `_encode_files` detection for `__getattr__`-based file wrappers (#7502)",
+  "expert_labels": {
+    "overall": 0,
+    "dimensions": {},
+    "severe_defects": []
+  }
+}

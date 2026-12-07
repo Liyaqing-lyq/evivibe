@@ -1,0 +1,77 @@
+{
+  "repo": "aio-libs/aiohttp",
+  "commit": "bf68d01ef7e9e6f1e5cb1a107811fa8649707987",
+  "parent": "abbb10cd926503a61e44b93aa016d6b08407e3ec",
+  "message": "Fix Python parser ignoring close followed by whitespace (#14590)",
+  "date": "2026-12-04T23:26:52Z",
+  "html_url": "https://github.com/aio-libs/aiohttp/commit/bf68d01ef7e9e6f1e5cb1a107811fa8649707987",
+  "risk_score": 1,
+  "files": [
+    {
+      "path": "aiohttp/http_parser.py",
+      "hunks": [
+        {
+          "old_start": 90,
+          "new_start": 90,
+          "removed": [],
+          "added": [
+            {
+              "line": 93,
+              "text": "_CONNECTION_CLOSE_RE: Final[Pattern[str]] = re.compile("
+            },
+            {
+              "line": 94,
+              "text": "    r\"(?:^|,)[ \\t]*close(?![^ \\t,])\", re.ASCII | re.IGNORECASE"
+            },
+            {
+              "line": 95,
+              "text": ")"
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 673,
+          "new_start": 676,
+          "removed": [
+            {
+              "line": 676,
+              "text": "            if \"close\" in conn_tokens:"
+            }
+          ],
+          "added": [
+            {
+              "line": 679,
+              "text": "            if _CONNECTION_CLOSE_RE.search(conn_values):"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 676,
+          "text": "            if \"close\" in conn_tokens:"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 93,
+          "text": "_CONNECTION_CLOSE_RE: Final[Pattern[str]] = re.compile("
+        },
+        {
+          "line": 94,
+          "text": "    r\"(?:^|,)[ \\t]*close(?![^ \\t,])\", re.ASCII | re.IGNORECASE"
+        },
+        {
+          "line": 95,
+          "text": ")"
+        },
+        {
+          "line": 679,
+          "text": "            if _CONNECTION_CLOSE_RE.search(conn_values):"
+        }
+      ]
+    }
+  ]
+}

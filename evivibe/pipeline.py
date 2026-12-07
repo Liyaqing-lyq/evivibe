@@ -18,7 +18,7 @@ import os
 from typing import Dict, List, Optional, Tuple
 
 from . import config as config_mod
-from .analyzers import code_metrics, process_features, security_scan
+from .analyzers import code_metrics, process_features, security_scan, semantic_defects
 from .aggregate import aggregate
 from .gates import evaluate_gates
 from .io import load_runtime_trace, load_tasks, load_work
@@ -44,14 +44,18 @@ def evaluate_work(
     # ---- deterministic probes ------------------------------------------------
     code_ev, code_fd = code_metrics.analyze_code(work_dir, cfg)
     sec_ev, sec_fd = security_scan.scan_security(work_dir, cfg)
+    if cfg.get("modalities", {}).get("semantic", True):
+        sem_ev, sem_fd = semantic_defects.analyze_semantic(work_dir, cfg)
+    else:
+        sem_ev, sem_fd = [], []
     proc_ev, proc_fd = process_features.extract_process_features(work)
-    analyzer_findings = code_fd + sec_fd + proc_fd
+    analyzer_findings = code_fd + sec_fd + proc_fd + sem_fd
 
     # ---- standard user tasks ----------------------------------------------------
     runner = _make_runner(work_dir, work, cfg, base_url)
     task_results, task_ev = runner.run(work, tasks)
 
-    evidence = code_ev + sec_ev + [proc_ev] + task_ev
+    evidence = code_ev + sec_ev + sem_ev + [proc_ev] + task_ev
 
     # ---- reviewer ensemble -------------------------------------------------------
     ctx = ReviewContext(work=work, evidence=evidence,

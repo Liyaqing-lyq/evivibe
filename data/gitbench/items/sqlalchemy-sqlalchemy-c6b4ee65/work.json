@@ -1,0 +1,12 @@
+{
+  "work_id": "sqlalchemy-sqlalchemy-c6b4ee65",
+  "title": "sqlalchemy/sqlalchemy @ c6b4ee65 — Fix filter_by() raising AmbiguousColumnError for expressions on the same entity",
+  "author": "human-open-source",
+  "ai_tools": [],
+  "requirement": "This is the pre-fix version of a real human-written open-source project. A later commit fixed defects in it. Original fix commit message: Fix filter_by() raising AmbiguousColumnError for expressions on the same entity",
+  "expert_labels": {
+    "overall": 0,
+    "dimensions": {},
+    "severe_defects": []
+  }
+}

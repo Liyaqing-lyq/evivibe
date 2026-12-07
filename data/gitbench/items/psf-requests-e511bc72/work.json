@@ -1,0 +1,12 @@
+{
+  "work_id": "psf-requests-e511bc72",
+  "title": "psf/requests @ e511bc72 — Fix mutability issues with headers input types (#7431)",
+  "author": "human-open-source",
+  "ai_tools": [],
+  "requirement": "This is the pre-fix version of a real human-written open-source project. A later commit fixed defects in it. Original fix commit message: Fix mutability issues with headers input types (#7431)",
+  "expert_labels": {
+    "overall": 0,
+    "dimensions": {},
+    "severe_defects": []
+  }
+}

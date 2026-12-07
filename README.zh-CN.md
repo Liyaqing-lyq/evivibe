@@ -71,6 +71,8 @@ evivibe evaluate --work data/works/demo-todo --tasks data/tasks \
 详细研究问题、假设与实验协议见 [docs/research-plan.md](docs/research-plan.md)，
 手把手操作教程见 [docs/usage.zh-CN.md](docs/usage.zh-CN.md)。不想敲命令的话，
 双击仓库根目录的 `start-gui.bat` 即可使用网页评测台（`evivibe gui`）。
+真实 git 历史缺陷数据集与安全代码练习场见
+[docs/dataset-and-practice.zh-CN.md](docs/dataset-and-practice.zh-CN.md)。
 
 ## 系统架构图
 

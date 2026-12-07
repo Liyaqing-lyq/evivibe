@@ -1,0 +1,392 @@
+{
+  "repo": "sqlalchemy/sqlalchemy",
+  "commit": "ce47abb4b7f2494b44175de222b530c4e3a0ce05",
+  "parent": "5e182cc62789d62ecaa24f79da6d8f331791a97f",
+  "message": "Fix update_query_pairs with repeated key and sequence value",
+  "date": "2026-11-15T21:57:44Z",
+  "html_url": "https://github.com/sqlalchemy/sqlalchemy/commit/ce47abb4b7f2494b44175de222b530c4e3a0ce05",
+  "risk_score": 0,
+  "files": [
+    {
+      "path": "lib/sqlalchemy/engine/url.py",
+      "hunks": [
+        {
+          "old_start": 414,
+          "new_start": 414,
+          "removed": [
+            {
+              "line": 417,
+              "text": "        key_value_pairs: Iterable[Tuple[str, Union[str, List[str]]]],"
+            }
+          ],
+          "added": [
+            {
+              "line": 417,
+              "text": "        key_value_pairs: Iterable[Tuple[str, Union[str, Sequence[str]]]],"
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 435,
+          "new_start": 435,
+          "removed": [
+            {
+              "line": 438,
+              "text": "        :param key_value_pairs: A sequence of tuples containing two strings"
+            },
+            {
+              "line": 439,
+              "text": "         each."
+            }
+          ],
+          "added": [
+            {
+              "line": 438,
+              "text": "        A value may also be given as a sequence of strings, which is"
+            },
+            {
+              "line": 439,
+              "text": "        equivalent to passing the same key once for each string; the"
+            },
+            {
+              "line": 440,
+              "text": "        above example may also be expressed as::"
+            },
+            {
+              "line": 441,
+              "text": ""
+            },
+            {
+              "line": 442,
+              "text": "            >>> url = make_url(\"postgresql+psycopg2://user:pass@host/dbname\")"
+            },
+            {
+              "line": 443,
+              "text": "            >>> url = url.update_query_pairs("
+            },
+            {
+              "line": 444,
+              "text": "            ...     ["
+            },
+            {
+              "line": 445,
+              "text": "            ...         (\"alt_host\", [\"host1\", \"host2\"]),"
+            },
+            {
+              "line": 446,
+              "text": "            ...         (\"ssl_cipher\", \"/path/to/crt\"),"
+            },
+            {
+              "line": 447,
+              "text": "            ...     ]"
+            },
+            {
+              "line": 448,
+              "text": "            ... )"
+            },
+            {
+              "line": 449,
+              "text": "            >>> str(url)"
+            },
+            {
+              "line": 450,
+              "text": "            'postgresql+psycopg2://user:pass@host/dbname?alt_host=host1&alt_host=host2&ssl_cipher=%2Fpath%2Fto%2Fcrt'"
+            },
+            {
+              "line": 451,
+              "text": ""
+            },
+            {
+              "line": 452,
+              "text": "        :param key_value_pairs: A sequence of tuples, each containing a"
+            },
+            {
+              "line": 453,
+              "text": "         string key and a value that is either a string or a sequence of"
+            },
+            {
+              "line": 454,
+              "text": "         strings.  A key may appear more than once, in which case all of"
+            },
+            {
+              "line": 455,
+              "text": "         its values are combined in the order given."
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 445,
+          "new_start": 461,
+          "removed": [],
+          "added": [
+            {
+              "line": 464,
+              "text": "        .. versionchanged:: 2.0.58, 2.1.9  A value may be given as a sequence"
+            },
+            {
+              "line": 465,
+              "text": "           of strings, including for a key that appears more than once."
+            },
+            {
+              "line": 466,
+              "text": ""
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 456,
+          "new_start": 475,
+          "removed": [
+            {
+              "line": 459,
+              "text": "        new_keys: Dict[str, Union[str, List[str]]] = {}"
+            },
+            {
+              "line": 463,
+              "text": "                new_keys[key] = util.to_list(new_keys[key])"
+            },
+            {
+              "line": 464,
+              "text": "                cast(\"List[str]\", new_keys[key]).append(cast(str, value))"
+            }
+          ],
+          "added": [
+            {
+              "line": 478,
+              "text": "        new_keys: Dict[str, Union[str, Sequence[str]]] = {}"
+            },
+            {
+              "line": 482,
+              "text": "                current_as_list = util.to_list(new_keys[key])"
+            },
+            {
+              "line": 483,
+              "text": "                current_as_list.extend(util.to_list(value))"
+            },
+            {
+              "line": 484,
+              "text": "                new_keys[key] = current_as_list"
+            }
+          ],
+          "context": 9
+        },
+        {
+          "old_start": 487,
+          "new_start": 507,
+          "removed": [
+            {
+              "line": 490,
+              "text": "            new_query = self.query.union("
+            },
+            {
+              "line": 491,
+              "text": "                {"
+            },
+            {
+              "line": 492,
+              "text": "                    k: tuple(v) if isinstance(v, list) else v"
+            },
+            {
+              "line": 493,
+              "text": "                    for k, v in new_keys.items()"
+            },
+            {
+              "line": 494,
+              "text": "                }"
+            },
+            {
+              "line": 495,
+              "text": "            )"
+            },
+            {
+              "line": 500,
+              "text": "        query_parameters: Mapping[str, Union[str, List[str]]],"
+            }
+          ],
+          "added": [
+            {
+              "line": 510,
+              "text": "            new_query = {**self.query, **new_keys}"
+            },
+            {
+              "line": 515,
+              "text": "        query_parameters: Mapping[str, Union[str, Sequence[str]]],"
+            }
+          ],
+          "context": 10
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 417,
+          "text": "        key_value_pairs: Iterable[Tuple[str, Union[str, List[str]]]],"
+        },
+        {
+          "line": 438,
+          "text": "        :param key_value_pairs: A sequence of tuples containing two strings"
+        },
+        {
+          "line": 439,
+          "text": "         each."
+        },
+        {
+          "line": 459,
+          "text": "        new_keys: Dict[str, Union[str, List[str]]] = {}"
+        },
+        {
+          "line": 463,
+          "text": "                new_keys[key] = util.to_list(new_keys[key])"
+        },
+        {
+          "line": 464,
+          "text": "                cast(\"List[str]\", new_keys[key]).append(cast(str, value))"
+        },
+        {
+          "line": 490,
+          "text": "            new_query = self.query.union("
+        },
+        {
+          "line": 491,
+          "text": "                {"
+        },
+        {
+          "line": 492,
+          "text": "                    k: tuple(v) if isinstance(v, list) else v"
+        },
+        {
+          "line": 493,
+          "text": "                    for k, v in new_keys.items()"
+        },
+        {
+          "line": 494,
+          "text": "                }"
+        },
+        {
+          "line": 495,
+          "text": "            )"
+        },
+        {
+          "line": 500,
+          "text": "        query_parameters: Mapping[str, Union[str, List[str]]],"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 417,
+          "text": "        key_value_pairs: Iterable[Tuple[str, Union[str, Sequence[str]]]],"
+        },
+        {
+          "line": 438,
+          "text": "        A value may also be given as a sequence of strings, which is"
+        },
+        {
+          "line": 439,
+          "text": "        equivalent to passing the same key once for each string; the"
+        },
+        {
+          "line": 440,
+          "text": "        above example may also be expressed as::"
+        },
+        {
+          "line": 441,
+          "text": ""
+        },
+        {
+          "line": 442,
+          "text": "            >>> url = make_url(\"postgresql+psycopg2://user:pass@host/dbname\")"
+        },
+        {
+          "line": 443,
+          "text": "            >>> url = url.update_query_pairs("
+        },
+        {
+          "line": 444,
+          "text": "            ...     ["
+        },
+        {
+          "line": 445,
+          "text": "            ...         (\"alt_host\", [\"host1\", \"host2\"]),"
+        },
+        {
+          "line": 446,
+          "text": "            ...         (\"ssl_cipher\", \"/path/to/crt\"),"
+        },
+        {
+          "line": 447,
+          "text": "            ...     ]"
+        },
+        {
+          "line": 448,
+          "text": "            ... )"
+        },
+        {
+          "line": 449,
+          "text": "            >>> str(url)"
+        },
+        {
+          "line": 450,
+          "text": "            'postgresql+psycopg2://user:pass@host/dbname?alt_host=host1&alt_host=host2&ssl_cipher=%2Fpath%2Fto%2Fcrt'"
+        },
+        {
+          "line": 451,
+          "text": ""
+        },
+        {
+          "line": 452,
+          "text": "        :param key_value_pairs: A sequence of tuples, each containing a"
+        },
+        {
+          "line": 453,
+          "text": "         string key and a value that is either a string or a sequence of"
+        },
+        {
+          "line": 454,
+          "text": "         strings.  A key may appear more than once, in which case all of"
+        },
+        {
+          "line": 455,
+          "text": "         its values are combined in the order given."
+        },
+        {
+          "line": 464,
+          "text": "        .. versionchanged:: 2.0.58, 2.1.9  A value may be given as a sequence"
+        },
+        {
+          "line": 465,
+          "text": "           of strings, including for a key that appears more than once."
+        },
+        {
+          "line": 466,
+          "text": ""
+        },
+        {
+          "line": 478,
+          "text": "        new_keys: Dict[str, Union[str, Sequence[str]]] = {}"
+        },
+        {
+          "line": 482,
+          "text": "                current_as_list = util.to_list(new_keys[key])"
+        },
+        {
+          "line": 483,
+          "text": "                current_as_list.extend(util.to_list(value))"
+        },
+        {
+          "line": 484,
+          "text": "                new_keys[key] = current_as_list"
+        },
+        {
+          "line": 510,
+          "text": "            new_query = {**self.query, **new_keys}"
+        },
+        {
+          "line": 515,
+          "text": "        query_parameters: Mapping[str, Union[str, Sequence[str]]],"
+        }
+      ]
+    }
+  ]
+}

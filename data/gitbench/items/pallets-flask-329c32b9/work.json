@@ -1,0 +1,12 @@
+{
+  "work_id": "pallets-flask-329c32b9",
+  "title": "pallets/flask @ 329c32b9 — fix dev",
+  "author": "human-open-source",
+  "ai_tools": [],
+  "requirement": "This is the pre-fix version of a real human-written open-source project. A later commit fixed defects in it. Original fix commit message: fix dev",
+  "expert_labels": {
+    "overall": 0,
+    "dimensions": {},
+    "severe_defects": []
+  }
+}

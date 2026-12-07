@@ -32,3 +32,6 @@ Thumbs.db
 *.db
 todos.db
 evivibe-gui-output/
+
+# Personal practice progress
+data/practice/progress.json

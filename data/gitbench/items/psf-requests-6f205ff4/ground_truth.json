@@ -1,0 +1,61 @@
+{
+  "repo": "psf/requests",
+  "commit": "6f205ff422bccd5e4c4fc0b64c5f3e7df5181db6",
+  "parent": "661970d171d9c3e12e4c789c4768db647d8c4da0",
+  "message": "Fix `_encode_files` detection for `__getattr__`-based file wrappers (#7502)",
+  "date": "2026-06-08T20:52:51Z",
+  "html_url": "https://github.com/psf/requests/commit/6f205ff422bccd5e4c4fc0b64c5f3e7df5181db6",
+  "risk_score": 0,
+  "files": [
+    {
+      "path": "src/requests/models.py",
+      "hunks": [
+        {
+          "old_start": 236,
+          "new_start": 236,
+          "removed": [
+            {
+              "line": 239,
+              "text": "            elif isinstance(fp, _SupportsRead):  # defensive check for untyped callers"
+            }
+          ],
+          "added": [
+            {
+              "line": 239,
+              "text": "            # data that proxies attributes to underlying objects needs hasattr"
+            },
+            {
+              "line": 240,
+              "text": "            # defensive check for untyped callers"
+            },
+            {
+              "line": 241,
+              "text": "            elif isinstance(fp, _SupportsRead) or hasattr(fp, \"read\"):"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 239,
+          "text": "            elif isinstance(fp, _SupportsRead):  # defensive check for untyped callers"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 239,
+          "text": "            # data that proxies attributes to underlying objects needs hasattr"
+        },
+        {
+          "line": 240,
+          "text": "            # defensive check for untyped callers"
+        },
+        {
+          "line": 241,
+          "text": "            elif isinstance(fp, _SupportsRead) or hasattr(fp, \"read\"):"
+        }
+      ]
+    }
+  ]
+}

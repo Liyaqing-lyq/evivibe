@@ -1,0 +1,12 @@
+{
+  "work_id": "pallets-flask-d086db85",
+  "title": "pallets/flask @ d086db85 — fix typing",
+  "author": "human-open-source",
+  "ai_tools": [],
+  "requirement": "This is the pre-fix version of a real human-written open-source project. A later commit fixed defects in it. Original fix commit message: fix typing",
+  "expert_labels": {
+    "overall": 0,
+    "dimensions": {},
+    "severe_defects": []
+  }
+}

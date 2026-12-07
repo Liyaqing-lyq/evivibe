@@ -1,0 +1,616 @@
+{
+  "repo": "pallets/flask",
+  "commit": "329c32b916938d33fec41f40eb7ed854bf0b3e2b",
+  "parent": "41cb747cd5a9b43da43bf809ad974722542603db",
+  "message": "fix dev",
+  "date": "2026-10-07T14:01:40Z",
+  "html_url": "https://github.com/pallets/flask/commit/329c32b916938d33fec41f40eb7ed854bf0b3e2b",
+  "risk_score": 2,
+  "files": [
+    {
+      "path": "src/flask/app.py",
+      "hunks": [
+        {
+          "old_start": 16,
+          "new_start": 16,
+          "removed": [
+            {
+              "line": 19,
+              "text": "from werkzeug.datastructures import ImmutableDict"
+            }
+          ],
+          "added": [],
+          "context": 6
+        },
+        {
+          "old_start": 204,
+          "new_start": 203,
+          "removed": [
+            {
+              "line": 207,
+              "text": "    default_config = ImmutableDict("
+            },
+            {
+              "line": 208,
+              "text": "        {"
+            },
+            {
+              "line": 209,
+              "text": "            \"DEBUG\": None,"
+            },
+            {
+              "line": 210,
+              "text": "            \"TESTING\": False,"
+            },
+            {
+              "line": 211,
+              "text": "            \"PROPAGATE_EXCEPTIONS\": None,"
+            },
+            {
+              "line": 212,
+              "text": "            \"SECRET_KEY\": None,"
+            },
+            {
+              "line": 213,
+              "text": "            \"SECRET_KEY_FALLBACKS\": None,"
+            },
+            {
+              "line": 214,
+              "text": "            \"PERMANENT_SESSION_LIFETIME\": timedelta(days=31),"
+            },
+            {
+              "line": 215,
+              "text": "            \"USE_X_SENDFILE\": False,"
+            },
+            {
+              "line": 216,
+              "text": "            \"TRUSTED_HOSTS\": None,"
+            },
+            {
+              "line": 217,
+              "text": "            \"SERVER_NAME\": None,"
+            },
+            {
+              "line": 218,
+              "text": "            \"APPLICATION_ROOT\": \"/\","
+            },
+            {
+              "line": 219,
+              "text": "            \"SESSION_COOKIE_NAME\": \"session\","
+            },
+            {
+              "line": 220,
+              "text": "            \"SESSION_COOKIE_DOMAIN\": None,"
+            },
+            {
+              "line": 221,
+              "text": "            \"SESSION_COOKIE_PATH\": None,"
+            },
+            {
+              "line": 222,
+              "text": "            \"SESSION_COOKIE_HTTPONLY\": True,"
+            },
+            {
+              "line": 223,
+              "text": "            \"SESSION_COOKIE_SECURE\": False,"
+            },
+            {
+              "line": 224,
+              "text": "            \"SESSION_COOKIE_PARTITIONED\": False,"
+            },
+            {
+              "line": 225,
+              "text": "            \"SESSION_COOKIE_SAMESITE\": None,"
+            },
+            {
+              "line": 226,
+              "text": "            \"SESSION_REFRESH_EACH_REQUEST\": True,"
+            },
+            {
+              "line": 227,
+              "text": "            \"MAX_CONTENT_LENGTH\": None,"
+            },
+            {
+              "line": 228,
+              "text": "            \"MAX_FORM_MEMORY_SIZE\": 500_000,"
+            },
+            {
+              "line": 229,
+              "text": "            \"MAX_FORM_PARTS\": 1_000,"
+            },
+            {
+              "line": 230,
+              "text": "            \"SEND_FILE_MAX_AGE_DEFAULT\": None,"
+            },
+            {
+              "line": 231,
+              "text": "            \"TRAP_BAD_REQUEST_ERRORS\": None,"
+            },
+            {
+              "line": 232,
+              "text": "            \"TRAP_HTTP_EXCEPTIONS\": False,"
+            },
+            {
+              "line": 233,
+              "text": "            \"EXPLAIN_TEMPLATE_LOADING\": False,"
+            },
+            {
+              "line": 234,
+              "text": "            \"PREFERRED_URL_SCHEME\": \"http\","
+            },
+            {
+              "line": 235,
+              "text": "            \"TEMPLATES_AUTO_RELOAD\": None,"
+            },
+            {
+              "line": 236,
+              "text": "            \"MAX_COOKIE_SIZE\": 4093,"
+            },
+            {
+              "line": 237,
+              "text": "            \"PROVIDE_AUTOMATIC_OPTIONS\": True,"
+            },
+            {
+              "line": 238,
+              "text": "        }"
+            },
+            {
+              "line": 239,
+              "text": "    )"
+            }
+          ],
+          "added": [
+            {
+              "line": 206,
+              "text": "    default_config: cabc.Mapping[str, t.Any] = {"
+            },
+            {
+              "line": 207,
+              "text": "        \"DEBUG\": None,"
+            },
+            {
+              "line": 208,
+              "text": "        \"TESTING\": False,"
+            },
+            {
+              "line": 209,
+              "text": "        \"PROPAGATE_EXCEPTIONS\": None,"
+            },
+            {
+              "line": 210,
+              "text": "        \"SECRET_KEY\": None,"
+            },
+            {
+              "line": 211,
+              "text": "        \"SECRET_KEY_FALLBACKS\": None,"
+            },
+            {
+              "line": 212,
+              "text": "        \"PERMANENT_SESSION_LIFETIME\": timedelta(days=31),"
+            },
+            {
+              "line": 213,
+              "text": "        \"USE_X_SENDFILE\": False,"
+            },
+            {
+              "line": 214,
+              "text": "        \"TRUSTED_HOSTS\": None,"
+            },
+            {
+              "line": 215,
+              "text": "        \"SERVER_NAME\": None,"
+            },
+            {
+              "line": 216,
+              "text": "        \"APPLICATION_ROOT\": \"/\","
+            },
+            {
+              "line": 217,
+              "text": "        \"SESSION_COOKIE_NAME\": \"session\","
+            },
+            {
+              "line": 218,
+              "text": "        \"SESSION_COOKIE_DOMAIN\": None,"
+            },
+            {
+              "line": 219,
+              "text": "        \"SESSION_COOKIE_PATH\": None,"
+            },
+            {
+              "line": 220,
+              "text": "        \"SESSION_COOKIE_HTTPONLY\": True,"
+            },
+            {
+              "line": 221,
+              "text": "        \"SESSION_COOKIE_SECURE\": False,"
+            },
+            {
+              "line": 222,
+              "text": "        \"SESSION_COOKIE_PARTITIONED\": False,"
+            },
+            {
+              "line": 223,
+              "text": "        \"SESSION_COOKIE_SAMESITE\": None,"
+            },
+            {
+              "line": 224,
+              "text": "        \"SESSION_REFRESH_EACH_REQUEST\": True,"
+            },
+            {
+              "line": 225,
+              "text": "        \"MAX_CONTENT_LENGTH\": None,"
+            },
+            {
+              "line": 226,
+              "text": "        \"MAX_FORM_MEMORY_SIZE\": 500_000,"
+            },
+            {
+              "line": 227,
+              "text": "        \"MAX_FORM_PARTS\": 1_000,"
+            },
+            {
+              "line": 228,
+              "text": "        \"SEND_FILE_MAX_AGE_DEFAULT\": None,"
+            },
+            {
+              "line": 229,
+              "text": "        \"TRAP_BAD_REQUEST_ERRORS\": None,"
+            },
+            {
+              "line": 230,
+              "text": "        \"TRAP_HTTP_EXCEPTIONS\": False,"
+            },
+            {
+              "line": 231,
+              "text": "        \"EXPLAIN_TEMPLATE_LOADING\": False,"
+            },
+            {
+              "line": 232,
+              "text": "        \"PREFERRED_URL_SCHEME\": \"http\","
+            },
+            {
+              "line": 233,
+              "text": "        \"TEMPLATES_AUTO_RELOAD\": None,"
+            },
+            {
+              "line": 234,
+              "text": "        \"MAX_COOKIE_SIZE\": 4093,"
+            },
+            {
+              "line": 235,
+              "text": "        \"PROVIDE_AUTOMATIC_OPTIONS\": True,"
+            },
+            {
+              "line": 236,
+              "text": "    }"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 19,
+          "text": "from werkzeug.datastructures import ImmutableDict"
+        },
+        {
+          "line": 207,
+          "text": "    default_config = ImmutableDict("
+        },
+        {
+          "line": 208,
+          "text": "        {"
+        },
+        {
+          "line": 209,
+          "text": "            \"DEBUG\": None,"
+        },
+        {
+          "line": 210,
+          "text": "            \"TESTING\": False,"
+        },
+        {
+          "line": 211,
+          "text": "            \"PROPAGATE_EXCEPTIONS\": None,"
+        },
+        {
+          "line": 212,
+          "text": "            \"SECRET_KEY\": None,"
+        },
+        {
+          "line": 213,
+          "text": "            \"SECRET_KEY_FALLBACKS\": None,"
+        },
+        {
+          "line": 214,
+          "text": "            \"PERMANENT_SESSION_LIFETIME\": timedelta(days=31),"
+        },
+        {
+          "line": 215,
+          "text": "            \"USE_X_SENDFILE\": False,"
+        },
+        {
+          "line": 216,
+          "text": "            \"TRUSTED_HOSTS\": None,"
+        },
+        {
+          "line": 217,
+          "text": "            \"SERVER_NAME\": None,"
+        },
+        {
+          "line": 218,
+          "text": "            \"APPLICATION_ROOT\": \"/\","
+        },
+        {
+          "line": 219,
+          "text": "            \"SESSION_COOKIE_NAME\": \"session\","
+        },
+        {
+          "line": 220,
+          "text": "            \"SESSION_COOKIE_DOMAIN\": None,"
+        },
+        {
+          "line": 221,
+          "text": "            \"SESSION_COOKIE_PATH\": None,"
+        },
+        {
+          "line": 222,
+          "text": "            \"SESSION_COOKIE_HTTPONLY\": True,"
+        },
+        {
+          "line": 223,
+          "text": "            \"SESSION_COOKIE_SECURE\": False,"
+        },
+        {
+          "line": 224,
+          "text": "            \"SESSION_COOKIE_PARTITIONED\": False,"
+        },
+        {
+          "line": 225,
+          "text": "            \"SESSION_COOKIE_SAMESITE\": None,"
+        },
+        {
+          "line": 226,
+          "text": "            \"SESSION_REFRESH_EACH_REQUEST\": True,"
+        },
+        {
+          "line": 227,
+          "text": "            \"MAX_CONTENT_LENGTH\": None,"
+        },
+        {
+          "line": 228,
+          "text": "            \"MAX_FORM_MEMORY_SIZE\": 500_000,"
+        },
+        {
+          "line": 229,
+          "text": "            \"MAX_FORM_PARTS\": 1_000,"
+        },
+        {
+          "line": 230,
+          "text": "            \"SEND_FILE_MAX_AGE_DEFAULT\": None,"
+        },
+        {
+          "line": 231,
+          "text": "            \"TRAP_BAD_REQUEST_ERRORS\": None,"
+        },
+        {
+          "line": 232,
+          "text": "            \"TRAP_HTTP_EXCEPTIONS\": False,"
+        },
+        {
+          "line": 233,
+          "text": "            \"EXPLAIN_TEMPLATE_LOADING\": False,"
+        },
+        {
+          "line": 234,
+          "text": "            \"PREFERRED_URL_SCHEME\": \"http\","
+        },
+        {
+          "line": 235,
+          "text": "            \"TEMPLATES_AUTO_RELOAD\": None,"
+        },
+        {
+          "line": 236,
+          "text": "            \"MAX_COOKIE_SIZE\": 4093,"
+        },
+        {
+          "line": 237,
+          "text": "            \"PROVIDE_AUTOMATIC_OPTIONS\": True,"
+        },
+        {
+          "line": 238,
+          "text": "        }"
+        },
+        {
+          "line": 239,
+          "text": "    )"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 206,
+          "text": "    default_config: cabc.Mapping[str, t.Any] = {"
+        },
+        {
+          "line": 207,
+          "text": "        \"DEBUG\": None,"
+        },
+        {
+          "line": 208,
+          "text": "        \"TESTING\": False,"
+        },
+        {
+          "line": 209,
+          "text": "        \"PROPAGATE_EXCEPTIONS\": None,"
+        },
+        {
+          "line": 210,
+          "text": "        \"SECRET_KEY\": None,"
+        },
+        {
+          "line": 211,
+          "text": "        \"SECRET_KEY_FALLBACKS\": None,"
+        },
+        {
+          "line": 212,
+          "text": "        \"PERMANENT_SESSION_LIFETIME\": timedelta(days=31),"
+        },
+        {
+          "line": 213,
+          "text": "        \"USE_X_SENDFILE\": False,"
+        },
+        {
+          "line": 214,
+          "text": "        \"TRUSTED_HOSTS\": None,"
+        },
+        {
+          "line": 215,
+          "text": "        \"SERVER_NAME\": None,"
+        },
+        {
+          "line": 216,
+          "text": "        \"APPLICATION_ROOT\": \"/\","
+        },
+        {
+          "line": 217,
+          "text": "        \"SESSION_COOKIE_NAME\": \"session\","
+        },
+        {
+          "line": 218,
+          "text": "        \"SESSION_COOKIE_DOMAIN\": None,"
+        },
+        {
+          "line": 219,
+          "text": "        \"SESSION_COOKIE_PATH\": None,"
+        },
+        {
+          "line": 220,
+          "text": "        \"SESSION_COOKIE_HTTPONLY\": True,"
+        },
+        {
+          "line": 221,
+          "text": "        \"SESSION_COOKIE_SECURE\": False,"
+        },
+        {
+          "line": 222,
+          "text": "        \"SESSION_COOKIE_PARTITIONED\": False,"
+        },
+        {
+          "line": 223,
+          "text": "        \"SESSION_COOKIE_SAMESITE\": None,"
+        },
+        {
+          "line": 224,
+          "text": "        \"SESSION_REFRESH_EACH_REQUEST\": True,"
+        },
+        {
+          "line": 225,
+          "text": "        \"MAX_CONTENT_LENGTH\": None,"
+        },
+        {
+          "line": 226,
+          "text": "        \"MAX_FORM_MEMORY_SIZE\": 500_000,"
+        },
+        {
+          "line": 227,
+          "text": "        \"MAX_FORM_PARTS\": 1_000,"
+        },
+        {
+          "line": 228,
+          "text": "        \"SEND_FILE_MAX_AGE_DEFAULT\": None,"
+        },
+        {
+          "line": 229,
+          "text": "        \"TRAP_BAD_REQUEST_ERRORS\": None,"
+        },
+        {
+          "line": 230,
+          "text": "        \"TRAP_HTTP_EXCEPTIONS\": False,"
+        },
+        {
+          "line": 231,
+          "text": "        \"EXPLAIN_TEMPLATE_LOADING\": False,"
+        },
+        {
+          "line": 232,
+          "text": "        \"PREFERRED_URL_SCHEME\": \"http\","
+        },
+        {
+          "line": 233,
+          "text": "        \"TEMPLATES_AUTO_RELOAD\": None,"
+        },
+        {
+          "line": 234,
+          "text": "        \"MAX_COOKIE_SIZE\": 4093,"
+        },
+        {
+          "line": 235,
+          "text": "        \"PROVIDE_AUTOMATIC_OPTIONS\": True,"
+        },
+        {
+          "line": 236,
+          "text": "    }"
+        }
+      ]
+    },
+    {
+      "path": "tests/test_testing.py",
+      "hunks": [
+        {
+          "old_start": 43,
+          "new_start": 43,
+          "removed": [
+            {
+              "line": 46,
+              "text": "        flask.g.user_agent = flask.request.user_agent.string"
+            }
+          ],
+          "added": [
+            {
+              "line": 46,
+              "text": "        flask.g.user_agent = str(flask.request.user_agent)"
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 58,
+          "new_start": 58,
+          "removed": [
+            {
+              "line": 61,
+              "text": "        flask.g.user_agent = flask.request.user_agent.string"
+            }
+          ],
+          "added": [
+            {
+              "line": 61,
+              "text": "        flask.g.user_agent = str(flask.request.user_agent)"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 46,
+          "text": "        flask.g.user_agent = flask.request.user_agent.string"
+        },
+        {
+          "line": 61,
+          "text": "        flask.g.user_agent = flask.request.user_agent.string"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 46,
+          "text": "        flask.g.user_agent = str(flask.request.user_agent)"
+        },
+        {
+          "line": 61,
+          "text": "        flask.g.user_agent = str(flask.request.user_agent)"
+        }
+      ]
+    }
+  ]
+}

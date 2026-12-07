@@ -1,0 +1,1178 @@
+{
+  "repo": "sqlalchemy/sqlalchemy",
+  "commit": "c6b4ee6538fb15aec99c1e6db1528cc01ee89503",
+  "parent": "9c88919beb770ff0b14deab7e914ff7aaa5c4bd2",
+  "message": "Fix filter_by() raising AmbiguousColumnError for expressions on the same entity",
+  "date": "2026-11-27T18:49:35Z",
+  "html_url": "https://github.com/sqlalchemy/sqlalchemy/commit/c6b4ee6538fb15aec99c1e6db1528cc01ee89503",
+  "risk_score": 1,
+  "files": [
+    {
+      "path": "lib/sqlalchemy/orm/attributes.py",
+      "hunks": [
+        {
+          "old_start": 17,
+          "new_start": 17,
+          "removed": [
+            {
+              "line": 20,
+              "text": "import dataclasses"
+            },
+            {
+              "line": 25,
+              "text": "from typing import ClassVar"
+            }
+          ],
+          "added": [],
+          "context": 10
+        },
+        {
+          "old_start": 90,
+          "new_start": 88,
+          "removed": [
+            {
+              "line": 93,
+              "text": "from ..sql.visitors import _TraverseInternalsType"
+            },
+            {
+              "line": 94,
+              "text": "from ..sql.visitors import InternalTraversal"
+            }
+          ],
+          "added": [],
+          "context": 6
+        },
+        {
+          "old_start": 334,
+          "new_start": 330,
+          "removed": [
+            {
+              "line": 337,
+              "text": "        assert isinstance(entity_namespace, HasCacheKey)"
+            },
+            {
+              "line": 340,
+              "text": "            annotations = {\"entity_namespace\": entity_namespace}"
+            },
+            {
+              "line": 345,
+              "text": "                \"entity_namespace\": entity_namespace,"
+            }
+          ],
+          "added": [
+            {
+              "line": 335,
+              "text": "            annotations = {}"
+            },
+            {
+              "line": 341,
+              "text": "        if entity_namespace is not None:"
+            },
+            {
+              "line": 342,
+              "text": "            assert isinstance(entity_namespace, HasCacheKey)"
+            },
+            {
+              "line": 343,
+              "text": "            annotations[\"entity_namespace\"] = entity_namespace"
+            }
+          ],
+          "context": 13
+        },
+        {
+          "old_start": 575,
+          "new_start": 572,
+          "removed": [
+            {
+              "line": 578,
+              "text": "@dataclasses.dataclass(frozen=True)"
+            },
+            {
+              "line": 579,
+              "text": "class _AdHocHasEntityNamespace(HasCacheKey):"
+            },
+            {
+              "line": 580,
+              "text": "    _traverse_internals: ClassVar[_TraverseInternalsType] = ["
+            },
+            {
+              "line": 581,
+              "text": "        (\"_entity_namespace\", InternalTraversal.dp_has_cache_key),"
+            },
+            {
+              "line": 582,
+              "text": "    ]"
+            },
+            {
+              "line": 583,
+              "text": ""
+            },
+            {
+              "line": 584,
+              "text": "    # py37 compat, no slots=True on dataclass"
+            },
+            {
+              "line": 585,
+              "text": "    __slots__ = (\"_entity_namespace\",)"
+            },
+            {
+              "line": 586,
+              "text": "    _entity_namespace: _InternalEntityType[Any]"
+            },
+            {
+              "line": 587,
+              "text": "    is_mapper: ClassVar[bool] = False"
+            },
+            {
+              "line": 588,
+              "text": "    is_aliased_class: ClassVar[bool] = False"
+            },
+            {
+              "line": 589,
+              "text": ""
+            },
+            {
+              "line": 590,
+              "text": "    @property"
+            },
+            {
+              "line": 591,
+              "text": "    def entity_namespace(self):"
+            },
+            {
+              "line": 592,
+              "text": "        return self._entity_namespace.entity_namespace"
+            },
+            {
+              "line": 593,
+              "text": ""
+            },
+            {
+              "line": 594,
+              "text": ""
+            }
+          ],
+          "added": [],
+          "context": 6
+        },
+        {
+          "old_start": 669,
+          "new_start": 649,
+          "removed": [
+            {
+              "line": 672,
+              "text": "                # used by hybrid attributes which try to remain"
+            },
+            {
+              "line": 673,
+              "text": "                # agnostic of any ORM concepts like mappers"
+            },
+            {
+              "line": 674,
+              "text": "                return _AdHocHasEntityNamespace(self._parententity)"
+            }
+          ],
+          "added": [
+            {
+              "line": 652,
+              "text": "                # used by hybrid attributes; the parent entity is None"
+            },
+            {
+              "line": 653,
+              "text": "                # for a hybrid on an unmapped class"
+            },
+            {
+              "line": 654,
+              "text": "                return self._parententity"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 20,
+          "text": "import dataclasses"
+        },
+        {
+          "line": 25,
+          "text": "from typing import ClassVar"
+        },
+        {
+          "line": 93,
+          "text": "from ..sql.visitors import _TraverseInternalsType"
+        },
+        {
+          "line": 94,
+          "text": "from ..sql.visitors import InternalTraversal"
+        },
+        {
+          "line": 337,
+          "text": "        assert isinstance(entity_namespace, HasCacheKey)"
+        },
+        {
+          "line": 340,
+          "text": "            annotations = {\"entity_namespace\": entity_namespace}"
+        },
+        {
+          "line": 345,
+          "text": "                \"entity_namespace\": entity_namespace,"
+        },
+        {
+          "line": 578,
+          "text": "@dataclasses.dataclass(frozen=True)"
+        },
+        {
+          "line": 579,
+          "text": "class _AdHocHasEntityNamespace(HasCacheKey):"
+        },
+        {
+          "line": 580,
+          "text": "    _traverse_internals: ClassVar[_TraverseInternalsType] = ["
+        },
+        {
+          "line": 581,
+          "text": "        (\"_entity_namespace\", InternalTraversal.dp_has_cache_key),"
+        },
+        {
+          "line": 582,
+          "text": "    ]"
+        },
+        {
+          "line": 583,
+          "text": ""
+        },
+        {
+          "line": 584,
+          "text": "    # py37 compat, no slots=True on dataclass"
+        },
+        {
+          "line": 585,
+          "text": "    __slots__ = (\"_entity_namespace\",)"
+        },
+        {
+          "line": 586,
+          "text": "    _entity_namespace: _InternalEntityType[Any]"
+        },
+        {
+          "line": 587,
+          "text": "    is_mapper: ClassVar[bool] = False"
+        },
+        {
+          "line": 588,
+          "text": "    is_aliased_class: ClassVar[bool] = False"
+        },
+        {
+          "line": 589,
+          "text": ""
+        },
+        {
+          "line": 590,
+          "text": "    @property"
+        },
+        {
+          "line": 591,
+          "text": "    def entity_namespace(self):"
+        },
+        {
+          "line": 592,
+          "text": "        return self._entity_namespace.entity_namespace"
+        },
+        {
+          "line": 593,
+          "text": ""
+        },
+        {
+          "line": 594,
+          "text": ""
+        },
+        {
+          "line": 672,
+          "text": "                # used by hybrid attributes which try to remain"
+        },
+        {
+          "line": 673,
+          "text": "                # agnostic of any ORM concepts like mappers"
+        },
+        {
+          "line": 674,
+          "text": "                return _AdHocHasEntityNamespace(self._parententity)"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 335,
+          "text": "            annotations = {}"
+        },
+        {
+          "line": 341,
+          "text": "        if entity_namespace is not None:"
+        },
+        {
+          "line": 342,
+          "text": "            assert isinstance(entity_namespace, HasCacheKey)"
+        },
+        {
+          "line": 343,
+          "text": "            annotations[\"entity_namespace\"] = entity_namespace"
+        },
+        {
+          "line": 652,
+          "text": "                # used by hybrid attributes; the parent entity is None"
+        },
+        {
+          "line": 653,
+          "text": "                # for a hybrid on an unmapped class"
+        },
+        {
+          "line": 654,
+          "text": "                return self._parententity"
+        }
+      ]
+    },
+    {
+      "path": "lib/sqlalchemy/orm/context.py",
+      "hunks": [
+        {
+          "old_start": 1594,
+          "new_start": 1594,
+          "removed": [
+            {
+              "line": 1597,
+              "text": "        return entities"
+            },
+            {
+              "line": 1604,
+              "text": "                and \"entity_namespace\" in element._annotations"
+            },
+            {
+              "line": 1606,
+              "text": "                ens = element._annotations[\"entity_namespace\"]"
+            },
+            {
+              "line": 1607,
+              "text": "                if not ens.is_mapper and not ens.is_aliased_class:"
+            },
+            {
+              "line": 1608,
+              "text": "                    yield from _select_iterables([element])"
+            },
+            {
+              "line": 1609,
+              "text": "                else:"
+            },
+            {
+              "line": 1610,
+              "text": "                    yield from _select_iterables(ens._all_column_expressions)"
+            }
+          ],
+          "added": [
+            {
+              "line": 1597,
+              "text": "        # SQL expressions such as func.lower(User.name), Table columns and"
+            },
+            {
+              "line": 1598,
+              "text": "        # select_from(user_table) contribute the raw Table rather than the"
+            },
+            {
+              "line": 1599,
+              "text": "        # mapper.  A Table belonging to a non-aliased mapper that's already"
+            },
+            {
+              "line": 1600,
+              "text": "        # present is the same FROM clause entity, so it's dropped; an"
+            },
+            {
+              "line": 1601,
+              "text": "        # aliased entity is a separate FROM and keeps the Table separate."
+            },
+            {
+              "line": 1602,
+              "text": "        mapped_tables = {"
+            },
+            {
+              "line": 1603,
+              "text": "            table"
+            },
+            {
+              "line": 1604,
+              "text": "            for entity in entities"
+            },
+            {
+              "line": 1605,
+              "text": "            if getattr(entity, \"is_mapper\", False)"
+            },
+            {
+              "line": 1606,
+              "text": "            for table in entity.tables"
+            },
+            {
+              "line": 1607,
+              "text": "        }"
+            },
+            {
+              "line": 1608,
+              "text": "        return entities.difference(mapped_tables)"
+            },
+            {
+              "line": 1615,
+              "text": "                and \"parententity\" in element._annotations"
+            },
+            {
+              "line": 1617,
+              "text": "                ens = element._annotations[\"parententity\"]"
+            },
+            {
+              "line": 1618,
+              "text": "                yield from _select_iterables(ens._all_column_expressions)"
+            }
+          ],
+          "context": 13
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 1597,
+          "text": "        return entities"
+        },
+        {
+          "line": 1604,
+          "text": "                and \"entity_namespace\" in element._annotations"
+        },
+        {
+          "line": 1606,
+          "text": "                ens = element._annotations[\"entity_namespace\"]"
+        },
+        {
+          "line": 1607,
+          "text": "                if not ens.is_mapper and not ens.is_aliased_class:"
+        },
+        {
+          "line": 1608,
+          "text": "                    yield from _select_iterables([element])"
+        },
+        {
+          "line": 1609,
+          "text": "                else:"
+        },
+        {
+          "line": 1610,
+          "text": "                    yield from _select_iterables(ens._all_column_expressions)"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 1597,
+          "text": "        # SQL expressions such as func.lower(User.name), Table columns and"
+        },
+        {
+          "line": 1598,
+          "text": "        # select_from(user_table) contribute the raw Table rather than the"
+        },
+        {
+          "line": 1599,
+          "text": "        # mapper.  A Table belonging to a non-aliased mapper that's already"
+        },
+        {
+          "line": 1600,
+          "text": "        # present is the same FROM clause entity, so it's dropped; an"
+        },
+        {
+          "line": 1601,
+          "text": "        # aliased entity is a separate FROM and keeps the Table separate."
+        },
+        {
+          "line": 1602,
+          "text": "        mapped_tables = {"
+        },
+        {
+          "line": 1603,
+          "text": "            table"
+        },
+        {
+          "line": 1604,
+          "text": "            for entity in entities"
+        },
+        {
+          "line": 1605,
+          "text": "            if getattr(entity, \"is_mapper\", False)"
+        },
+        {
+          "line": 1606,
+          "text": "            for table in entity.tables"
+        },
+        {
+          "line": 1607,
+          "text": "        }"
+        },
+        {
+          "line": 1608,
+          "text": "        return entities.difference(mapped_tables)"
+        },
+        {
+          "line": 1615,
+          "text": "                and \"parententity\" in element._annotations"
+        },
+        {
+          "line": 1617,
+          "text": "                ens = element._annotations[\"parententity\"]"
+        },
+        {
+          "line": 1618,
+          "text": "                yield from _select_iterables(ens._all_column_expressions)"
+        }
+      ]
+    },
+    {
+      "path": "test/ext/test_hybrid.py",
+      "hunks": [
+        {
+          "old_start": 44,
+          "new_start": 44,
+          "removed": [],
+          "added": [
+            {
+              "line": 47,
+              "text": "from sqlalchemy.testing import not_in"
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 452,
+          "new_start": 453,
+          "removed": [],
+          "added": [
+            {
+              "line": 456,
+              "text": "    @testing.variation(\"use_aliased\", [True, False])"
+            },
+            {
+              "line": 457,
+              "text": "    def test_entity_namespace_annotation(self, use_aliased):"
+            },
+            {
+              "line": 458,
+              "text": "        \"\"\"the expression is annotated with the mapper or aliased entity"
+            },
+            {
+              "line": 459,
+              "text": "        itself, the same object that plain attributes of that entity"
+            },
+            {
+              "line": 460,
+              "text": "        refer to.  see #13817"
+            },
+            {
+              "line": 461,
+              "text": ""
+            },
+            {
+              "line": 462,
+              "text": "        \"\"\""
+            },
+            {
+              "line": 463,
+              "text": "        A = self._fixture()"
+            },
+            {
+              "line": 464,
+              "text": "        if use_aliased:"
+            },
+            {
+              "line": 465,
+              "text": "            A = aliased(A)"
+            },
+            {
+              "line": 466,
+              "text": ""
+            },
+            {
+              "line": 467,
+              "text": "        is_(A.value.expression._annotations[\"entity_namespace\"], inspect(A))"
+            },
+            {
+              "line": 468,
+              "text": "        is_("
+            },
+            {
+              "line": 469,
+              "text": "            A.value.expression._annotations[\"entity_namespace\"],"
+            },
+            {
+              "line": 470,
+              "text": "            A._value.expression._annotations[\"entity_namespace\"],"
+            },
+            {
+              "line": 471,
+              "text": "        )"
+            },
+            {
+              "line": 472,
+              "text": ""
+            },
+            {
+              "line": 473,
+              "text": "    @testing.variation(\"use_aliased\", [True, False])"
+            },
+            {
+              "line": 474,
+              "text": "    def test_filter_by_joined_inh(self, use_aliased):"
+            },
+            {
+              "line": 475,
+              "text": "        \"\"\"test #13817\"\"\""
+            },
+            {
+              "line": 476,
+              "text": ""
+            },
+            {
+              "line": 477,
+              "text": "        Base = declarative_base()"
+            },
+            {
+              "line": 478,
+              "text": ""
+            },
+            {
+              "line": 479,
+              "text": "        class A(Base):"
+            },
+            {
+              "line": 480,
+              "text": "            __tablename__ = \"a\""
+            },
+            {
+              "line": 481,
+              "text": "            id = Column(Integer, primary_key=True)"
+            },
+            {
+              "line": 482,
+              "text": "            type = Column(String)"
+            },
+            {
+              "line": 483,
+              "text": "            x = Column(Integer)"
+            },
+            {
+              "line": 484,
+              "text": "            y = Column(Integer)"
+            },
+            {
+              "line": 485,
+              "text": "            __mapper_args__ = {"
+            },
+            {
+              "line": 486,
+              "text": "                \"polymorphic_on\": type,"
+            },
+            {
+              "line": 487,
+              "text": "                \"polymorphic_identity\": \"a\","
+            },
+            {
+              "line": 488,
+              "text": "            }"
+            },
+            {
+              "line": 489,
+              "text": ""
+            },
+            {
+              "line": 490,
+              "text": "            @hybrid.hybrid_property"
+            },
+            {
+              "line": 491,
+              "text": "            def x_plus_y(self):"
+            },
+            {
+              "line": 492,
+              "text": "                return self.x + self.y"
+            },
+            {
+              "line": 493,
+              "text": ""
+            },
+            {
+              "line": 494,
+              "text": "        class B(A):"
+            },
+            {
+              "line": 495,
+              "text": "            __tablename__ = \"b\""
+            },
+            {
+              "line": 496,
+              "text": "            id = Column(ForeignKey(\"a.id\"), primary_key=True)"
+            },
+            {
+              "line": 497,
+              "text": "            q = Column(Integer)"
+            },
+            {
+              "line": 498,
+              "text": "            __mapper_args__ = {\"polymorphic_identity\": \"b\"}"
+            },
+            {
+              "line": 499,
+              "text": ""
+            },
+            {
+              "line": 500,
+              "text": "        if use_aliased:"
+            },
+            {
+              "line": 501,
+              "text": "            b1 = aliased(B, flat=True)"
+            },
+            {
+              "line": 502,
+              "text": "            self.assert_compile("
+            },
+            {
+              "line": 503,
+              "text": "                select(b1.q, b1.x_plus_y).filter_by(id=5),"
+            },
+            {
+              "line": 504,
+              "text": "                \"SELECT b_1.q, a_1.x + a_1.y AS x_plus_y \""
+            },
+            {
+              "line": 505,
+              "text": "                \"FROM a AS a_1 JOIN b AS b_1 ON a_1.id = b_1.id \""
+            },
+            {
+              "line": 506,
+              "text": "                \"WHERE b_1.id = :id_1\","
+            },
+            {
+              "line": 507,
+              "text": "            )"
+            },
+            {
+              "line": 508,
+              "text": "        else:"
+            },
+            {
+              "line": 509,
+              "text": "            self.assert_compile("
+            },
+            {
+              "line": 510,
+              "text": "                select(B.q, B.x_plus_y).filter_by(id=5),"
+            },
+            {
+              "line": 511,
+              "text": "                \"SELECT b.q, a.x + a.y AS x_plus_y \""
+            },
+            {
+              "line": 512,
+              "text": "                \"FROM a JOIN b ON a.id = b.id WHERE b.id = :id_1\","
+            },
+            {
+              "line": 513,
+              "text": "            )"
+            },
+            {
+              "line": 514,
+              "text": ""
+            },
+            {
+              "line": 515,
+              "text": "        with expect_raises_message("
+            },
+            {
+              "line": 516,
+              "text": "            exc.AmbiguousColumnError,"
+            },
+            {
+              "line": 517,
+              "text": "            'Attribute name \"id\" is ambiguous; it exists in multiple FROM '"
+            },
+            {
+              "line": 518,
+              "text": "            \"clause entities\","
+            },
+            {
+              "line": 519,
+              "text": "        ):"
+            },
+            {
+              "line": 520,
+              "text": "            select(B.q, aliased(B).x_plus_y).filter_by(id=5)"
+            },
+            {
+              "line": 521,
+              "text": ""
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 469,
+          "new_start": 536,
+          "removed": [],
+          "added": [
+            {
+              "line": 539,
+              "text": "        # no entity to name; the expression is treated as a plain SQL"
+            },
+            {
+              "line": 540,
+              "text": "        # expression by filter_by() etc.  see #13817"
+            },
+            {
+              "line": 541,
+              "text": "        not_in(\"entity_namespace\", raw_attr.expression._annotations)"
+            },
+            {
+              "line": 542,
+              "text": ""
+            }
+          ],
+          "context": 6
+        },
+        {
+          "old_start": 966,
+          "new_start": 1037,
+          "removed": [
+            {
+              "line": 969,
+              "text": "    def test_c_collection_func_element(self, _function_fixture):"
+            }
+          ],
+          "added": [
+            {
+              "line": 1040,
+              "text": "    @testing.variation(\"use_aliased\", [True, False])"
+            },
+            {
+              "line": 1041,
+              "text": "    def test_c_collection_func_element(self, _function_fixture, use_aliased):"
+            },
+            {
+              "line": 1043,
+              "text": "        if use_aliased:"
+            },
+            {
+              "line": 1044,
+              "text": "            A = aliased(A)"
+            }
+          ],
+          "context": 7
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 969,
+          "text": "    def test_c_collection_func_element(self, _function_fixture):"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 47,
+          "text": "from sqlalchemy.testing import not_in"
+        },
+        {
+          "line": 456,
+          "text": "    @testing.variation(\"use_aliased\", [True, False])"
+        },
+        {
+          "line": 457,
+          "text": "    def test_entity_namespace_annotation(self, use_aliased):"
+        },
+        {
+          "line": 458,
+          "text": "        \"\"\"the expression is annotated with the mapper or aliased entity"
+        },
+        {
+          "line": 459,
+          "text": "        itself, the same object that plain attributes of that entity"
+        },
+        {
+          "line": 460,
+          "text": "        refer to.  see #13817"
+        },
+        {
+          "line": 461,
+          "text": ""
+        },
+        {
+          "line": 462,
+          "text": "        \"\"\""
+        },
+        {
+          "line": 463,
+          "text": "        A = self._fixture()"
+        },
+        {
+          "line": 464,
+          "text": "        if use_aliased:"
+        },
+        {
+          "line": 465,
+          "text": "            A = aliased(A)"
+        },
+        {
+          "line": 466,
+          "text": ""
+        },
+        {
+          "line": 467,
+          "text": "        is_(A.value.expression._annotations[\"entity_namespace\"], inspect(A))"
+        },
+        {
+          "line": 468,
+          "text": "        is_("
+        },
+        {
+          "line": 469,
+          "text": "            A.value.expression._annotations[\"entity_namespace\"],"
+        },
+        {
+          "line": 470,
+          "text": "            A._value.expression._annotations[\"entity_namespace\"],"
+        },
+        {
+          "line": 471,
+          "text": "        )"
+        },
+        {
+          "line": 472,
+          "text": ""
+        },
+        {
+          "line": 473,
+          "text": "    @testing.variation(\"use_aliased\", [True, False])"
+        },
+        {
+          "line": 474,
+          "text": "    def test_filter_by_joined_inh(self, use_aliased):"
+        },
+        {
+          "line": 475,
+          "text": "        \"\"\"test #13817\"\"\""
+        },
+        {
+          "line": 476,
+          "text": ""
+        },
+        {
+          "line": 477,
+          "text": "        Base = declarative_base()"
+        },
+        {
+          "line": 478,
+          "text": ""
+        },
+        {
+          "line": 479,
+          "text": "        class A(Base):"
+        },
+        {
+          "line": 480,
+          "text": "            __tablename__ = \"a\""
+        },
+        {
+          "line": 481,
+          "text": "            id = Column(Integer, primary_key=True)"
+        },
+        {
+          "line": 482,
+          "text": "            type = Column(String)"
+        },
+        {
+          "line": 483,
+          "text": "            x = Column(Integer)"
+        },
+        {
+          "line": 484,
+          "text": "            y = Column(Integer)"
+        },
+        {
+          "line": 485,
+          "text": "            __mapper_args__ = {"
+        },
+        {
+          "line": 486,
+          "text": "                \"polymorphic_on\": type,"
+        },
+        {
+          "line": 487,
+          "text": "                \"polymorphic_identity\": \"a\","
+        },
+        {
+          "line": 488,
+          "text": "            }"
+        },
+        {
+          "line": 489,
+          "text": ""
+        },
+        {
+          "line": 490,
+          "text": "            @hybrid.hybrid_property"
+        },
+        {
+          "line": 491,
+          "text": "            def x_plus_y(self):"
+        },
+        {
+          "line": 492,
+          "text": "                return self.x + self.y"
+        },
+        {
+          "line": 493,
+          "text": ""
+        },
+        {
+          "line": 494,
+          "text": "        class B(A):"
+        },
+        {
+          "line": 495,
+          "text": "            __tablename__ = \"b\""
+        },
+        {
+          "line": 496,
+          "text": "            id = Column(ForeignKey(\"a.id\"), primary_key=True)"
+        },
+        {
+          "line": 497,
+          "text": "            q = Column(Integer)"
+        },
+        {
+          "line": 498,
+          "text": "            __mapper_args__ = {\"polymorphic_identity\": \"b\"}"
+        },
+        {
+          "line": 499,
+          "text": ""
+        },
+        {
+          "line": 500,
+          "text": "        if use_aliased:"
+        },
+        {
+          "line": 501,
+          "text": "            b1 = aliased(B, flat=True)"
+        },
+        {
+          "line": 502,
+          "text": "            self.assert_compile("
+        },
+        {
+          "line": 503,
+          "text": "                select(b1.q, b1.x_plus_y).filter_by(id=5),"
+        },
+        {
+          "line": 504,
+          "text": "                \"SELECT b_1.q, a_1.x + a_1.y AS x_plus_y \""
+        },
+        {
+          "line": 505,
+          "text": "                \"FROM a AS a_1 JOIN b AS b_1 ON a_1.id = b_1.id \""
+        },
+        {
+          "line": 506,
+          "text": "                \"WHERE b_1.id = :id_1\","
+        },
+        {
+          "line": 507,
+          "text": "            )"
+        },
+        {
+          "line": 508,
+          "text": "        else:"
+        },
+        {
+          "line": 509,
+          "text": "            self.assert_compile("
+        },
+        {
+          "line": 510,
+          "text": "                select(B.q, B.x_plus_y).filter_by(id=5),"
+        },
+        {
+          "line": 511,
+          "text": "                \"SELECT b.q, a.x + a.y AS x_plus_y \""
+        },
+        {
+          "line": 512,
+          "text": "                \"FROM a JOIN b ON a.id = b.id WHERE b.id = :id_1\","
+        },
+        {
+          "line": 513,
+          "text": "            )"
+        },
+        {
+          "line": 514,
+          "text": ""
+        },
+        {
+          "line": 515,
+          "text": "        with expect_raises_message("
+        },
+        {
+          "line": 516,
+          "text": "            exc.AmbiguousColumnError,"
+        },
+        {
+          "line": 517,
+          "text": "            'Attribute name \"id\" is ambiguous; it exists in multiple FROM '"
+        },
+        {
+          "line": 518,
+          "text": "            \"clause entities\","
+        },
+        {
+          "line": 519,
+          "text": "        ):"
+        },
+        {
+          "line": 520,
+          "text": "            select(B.q, aliased(B).x_plus_y).filter_by(id=5)"
+        },
+        {
+          "line": 521,
+          "text": ""
+        },
+        {
+          "line": 539,
+          "text": "        # no entity to name; the expression is treated as a plain SQL"
+        },
+        {
+          "line": 540,
+          "text": "        # expression by filter_by() etc.  see #13817"
+        },
+        {
+          "line": 541,
+          "text": "        not_in(\"entity_namespace\", raw_attr.expression._annotations)"
+        },
+        {
+          "line": 542,
+          "text": ""
+        },
+        {
+          "line": 1040,
+          "text": "    @testing.variation(\"use_aliased\", [True, False])"
+        },
+        {
+          "line": 1041,
+          "text": "    def test_c_collection_func_element(self, _function_fixture, use_aliased):"
+        },
+        {
+          "line": 1043,
+          "text": "        if use_aliased:"
+        },
+        {
+          "line": 1044,
+          "text": "            A = aliased(A)"
+        }
+      ]
+    }
+  ]
+}

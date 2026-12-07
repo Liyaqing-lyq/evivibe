@@ -1,0 +1,61 @@
+{
+  "repo": "pallets/flask",
+  "commit": "d086db856be187255b8ec61ef409357393020f32",
+  "parent": "329c32b916938d33fec41f40eb7ed854bf0b3e2b",
+  "message": "fix typing",
+  "date": "2026-10-07T14:02:54Z",
+  "html_url": "https://github.com/pallets/flask/commit/d086db856be187255b8ec61ef409357393020f32",
+  "risk_score": 0,
+  "files": [
+    {
+      "path": "src/flask/sansio/app.py",
+      "hunks": [
+        {
+          "old_start": 1,
+          "new_start": 1,
+          "removed": [],
+          "added": [
+            {
+              "line": 3,
+              "text": "import collections.abc as cabc"
+            }
+          ],
+          "context": 5
+        },
+        {
+          "old_start": 273,
+          "new_start": 274,
+          "removed": [
+            {
+              "line": 276,
+              "text": "    default_config: dict[str, t.Any]"
+            }
+          ],
+          "added": [
+            {
+              "line": 277,
+              "text": "    default_config: cabc.Mapping[str, t.Any]"
+            }
+          ],
+          "context": 6
+        }
+      ],
+      "removed_lines": [
+        {
+          "line": 276,
+          "text": "    default_config: dict[str, t.Any]"
+        }
+      ],
+      "added_lines": [
+        {
+          "line": 3,
+          "text": "import collections.abc as cabc"
+        },
+        {
+          "line": 277,
+          "text": "    default_config: cabc.Mapping[str, t.Any]"
+        }
+      ]
+    }
+  ]
+}

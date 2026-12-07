@@ -56,6 +56,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "prompt": True,
         "metrics": True,
         "security_scan": True,
+        "semantic": True,                         # AST structural defect probes
     },
 }
 

@@ -1,0 +1,84 @@
+{
+  "source": "github-git-history",
+  "repos": [
+    "psf/requests",
+    "pallets/flask",
+    "aio-libs/aiohttp",
+    "sqlalchemy/sqlalchemy"
+  ],
+  "harvested_at": "2026-12-07 10:36:33",
+  "items": [
+    {
+      "id": "psf-requests-e511bc72",
+      "repo": "psf/requests",
+      "commit": "e511bc72",
+      "message": "Fix mutability issues with headers input types (#7431)",
+      "dir": "data/gitbench/items/psf-requests-e511bc72",
+      "files": [
+        "src/requests/_types.py",
+        "src/requests/models.py",
+        "src/requests/sessions.py"
+      ],
+      "risk_score": 0
+    },
+    {
+      "id": "pallets-flask-d086db85",
+      "repo": "pallets/flask",
+      "commit": "d086db85",
+      "message": "fix typing",
+      "dir": "data/gitbench/items/pallets-flask-d086db85",
+      "files": [
+        "src/flask/sansio/app.py"
+      ],
+      "risk_score": 0
+    },
+    {
+      "id": "pallets-flask-329c32b9",
+      "repo": "pallets/flask",
+      "commit": "329c32b9",
+      "message": "fix dev",
+      "dir": "data/gitbench/items/pallets-flask-329c32b9",
+      "files": [
+        "src/flask/app.py",
+        "tests/test_testing.py"
+      ],
+      "risk_score": 2
+    },
+    {
+      "id": "aio-libs-aiohttp-bf68d01e",
+      "repo": "aio-libs/aiohttp",
+      "commit": "bf68d01e",
+      "message": "Fix Python parser ignoring close followed by whitespace (#14590)",
+      "dir": "data/gitbench/items/aio-libs-aiohttp-bf68d01e",
+      "files": [
+        "aiohttp/http_parser.py"
+      ],
+      "risk_score": 1
+    },
+    {
+      "id": "sqlalchemy-sqlalchemy-c6b4ee65",
+      "repo": "sqlalchemy/sqlalchemy",
+      "commit": "c6b4ee65",
+      "message": "Fix filter_by() raising AmbiguousColumnError for expressions on the same entity",
+      "dir": "data/gitbench/items/sqlalchemy-sqlalchemy-c6b4ee65",
+      "files": [
+        "lib/sqlalchemy/orm/attributes.py",
+        "lib/sqlalchemy/orm/context.py",
+        "test/ext/test_hybrid.py"
+      ],
+      "risk_score": 1
+    },
+    {
+      "id": "sqlalchemy-sqlalchemy-ce47abb4",
+      "repo": "sqlalchemy/sqlalchemy",
+      "commit": "ce47abb4",
+      "message": "Fix update_query_pairs with repeated key and sequence value",
+      "dir": "data/gitbench/items/sqlalchemy-sqlalchemy-ce47abb4",
+      "files": [
+        "lib/sqlalchemy/engine/url.py"
+      ],
+      "risk_score": 0
+    }
+  ],
+  "count": 6
+}

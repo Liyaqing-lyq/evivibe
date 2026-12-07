@@ -1,0 +1,12 @@
+{
+  "work_id": "aio-libs-aiohttp-bf68d01e",
+  "title": "aio-libs/aiohttp @ bf68d01e — Fix Python parser ignoring close followed by whitespace (#14590)",
+  "author": "human-open-source",
+  "ai_tools": [],
+  "requirement": "This is the pre-fix version of a real human-written open-source project. A later commit fixed defects in it. Original fix commit message: Fix Python parser ignoring close followed by whitespace (#14590)",
+  "expert_labels": {
+    "overall": 0,
+    "dimensions": {},
+    "severe_defects": []
+  }
+}

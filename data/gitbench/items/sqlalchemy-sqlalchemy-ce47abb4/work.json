@@ -1,0 +1,12 @@
+{
+  "work_id": "sqlalchemy-sqlalchemy-ce47abb4",
+  "title": "sqlalchemy/sqlalchemy @ ce47abb4 — Fix update_query_pairs with repeated key and sequence value",
+  "author": "human-open-source",
+  "ai_tools": [],
+  "requirement": "This is the pre-fix version of a real human-written open-source project. A later commit fixed defects in it. Original fix commit message: Fix update_query_pairs with repeated key and sequence value",
+  "expert_labels": {
+    "overall": 0,
+    "dimensions": {},
+    "severe_defects": []
+  }
+}
