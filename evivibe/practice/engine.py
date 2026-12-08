@@ -38,6 +38,17 @@ def _completeness(challenge: Challenge, code: str) -> tuple[float, Dict[str, Any
     except SyntaxError:
         return 0.0, {"error": "syntax error", "gaps": {}}
 
+    vulnerable_funcs = {}
+    if challenge.vulnerable:
+        try:
+            vtree = ast.parse(challenge.vulnerable)
+            for vnode in ast.walk(vtree):
+                if isinstance(vnode, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    vulnerable_funcs[vnode.name] = ast.dump(
+                        vnode, include_attributes=False)
+        except SyntaxError:
+            pass
+
     funcs = {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -53,7 +64,10 @@ def _completeness(challenge: Challenge, code: str) -> tuple[float, Dict[str, Any
                     for arg in stmt.exc.args:
                         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                             markers.add(arg.value)
-            funcs[node.name] = {"body": body, "markers": markers}
+            funcs[node.name] = {
+                "body": body, "markers": markers,
+                "dump": ast.dump(node, include_attributes=False),
+            }
 
     gap_detail = {}
     filled = 0
@@ -81,11 +95,13 @@ def _completeness(challenge: Challenge, code: str) -> tuple[float, Dict[str, Any
         # A gap counts as filled when the stub is gone. Completion *scale*
         # (min_lines) is a difficulty signal, not a pass/fail threshold:
         # a correct one-liner should never be graded as incomplete.
-        ok = not stub
+        unchanged = bool(entry and name in vulnerable_funcs
+                         and entry["dump"] == vulnerable_funcs[name])
+        ok = not stub and not unchanged
         if ok:
             filled += 1
         gap_detail[g.marker] = {
-            "filled": ok, "still_stub": stub,
+            "filled": ok, "still_stub": stub, "unchanged": unchanged,
             "lines": lines, "expected_min": g.min_lines,
             "instruction": g.instruction,
         }
@@ -238,7 +254,9 @@ def grade(challenge: Challenge, code: str, timeout: int = 6) -> Attempt:
     breakdown = Breakdown(
         completeness=c_score, correctness=f_score,
         security=s_score, quality=q_score, total=round(total, 2))
-    passed = total >= PASS_LINE and f_score >= 80.0
+    # Security practice must not be passed by a functionally-correct but
+    # unsafe implementation (e.g. plain `==` password comparison).
+    passed = total >= PASS_LINE and f_score >= 80.0 and s_score >= 80.0
 
     return Attempt(
         challenge_id=challenge.id,

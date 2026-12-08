@@ -1,8 +1,9 @@
 """Built-in challenge bank: security defects, bugs and logic errors.
 
-Each challenge is real code with ``NotImplementedError`` gaps. The learner
-fills them in; the engine grades completion, correctness, security and code
-quality. Difficulty is derived from completion scale (gaps × lines) and the
+Each challenge ships a real vulnerable implementation (``vulnerable``) that
+the learner must rewrite in place. ``starter`` keeps the older gap form for
+backward compatibility. The engine grades rewrite, correctness, security and
+code quality. Difficulty is derived from rewrite scale (gaps × lines) and the
 number of interacting functions -- easy = one local fix, hard = reason about a
 whole small module.
 """
@@ -23,6 +24,9 @@ CHALLENGES: list[Challenge] = [
         starter='''def safe_divide(a, b):
     # TODO(g1): 处理 b 为 0 或非数字的情况，异常时返回 None
     raise NotImplementedError("g1")
+''',
+        vulnerable='''def safe_divide(a, b):
+    return a / b
 ''',
         gaps=[Gap("g1", "处理除零与非法输入，返回 None 或商", func="safe_divide",  min_lines=4)],
         tests=[
@@ -52,6 +56,10 @@ CHALLENGES: list[Challenge] = [
     # TODO(g1): 返回 (sql, params)，使用 ? 占位符，绝不拼接用户输入
     raise NotImplementedError("g1")
 ''',
+        vulnerable='''def build_user_query(user_id):
+    sql = "SELECT * FROM users WHERE id = '%s'" % user_id
+    return sql, []
+''',
         gaps=[Gap("g1", "用参数化查询构造 (sql, params)", func="build_user_query",  min_lines=3,
                   expected_patterns=[r"\?"])],
         tests=[
@@ -80,6 +88,9 @@ CHALLENGES: list[Challenge] = [
 def safe_calc(expr):
     # TODO(g1): 解析 expr，只允许数字与 + - * /，其它情况返回 None
     raise NotImplementedError("g1")
+''',
+        vulnerable='''def safe_calc(expr):
+    return eval(expr)
 ''',
         gaps=[Gap("g1", "用 ast.parse + 节点白名单安全求值", func="safe_calc",  min_lines=8)],
         tests=[
@@ -121,6 +132,9 @@ def check_password(stored, given):
     # TODO(g1): 用常数时间比较；任一为 None 时返回 False
     raise NotImplementedError("g1")
 ''',
+        vulnerable='''def check_password(stored, given):
+    return stored == given
+''',
         gaps=[Gap("g1", "常数时间比较并处理 None", func="check_password",  min_lines=4)],
         tests=[
             TestCase("正确密码", "check_password('secret', 'secret')", True),
@@ -158,6 +172,17 @@ def safe_path(filename, base=BASE):
 def read_file(filename):
     # TODO(g2): 用 safe_path 校验后读取文件内容，失败返回 None
     raise NotImplementedError("g2")
+''',
+        vulnerable='''import os
+
+BASE = "/srv/app/data"
+
+def safe_path(filename, base=BASE):
+    return os.path.join(base, filename)
+
+def read_file(filename):
+    with open(safe_path(filename), encoding="utf-8") as fh:
+        return fh.read()
 ''',
         gaps=[
             Gap("g1", "realpath + commonpath 校验目录边界", func="safe_path",  min_lines=6),
@@ -208,6 +233,15 @@ def run_thumb(filename):
     # TODO(g2): 调用 build_cmd 并用 subprocess 执行，禁止 shell=True
     raise NotImplementedError("g2")
 ''',
+        vulnerable='''import os
+import subprocess
+
+def build_cmd(filename):
+    return "convert %s -resize 100x100 /tmp/out.png" % filename
+
+def run_thumb(filename):
+    return os.system(build_cmd(filename))
+''',
         gaps=[
             Gap("g1", "构造参数列表而非拼接字符串", func="build_cmd",  min_lines=4),
             Gap("g2", "subprocess.run 安全执行", func="run_thumb",  min_lines=5),
@@ -251,6 +285,12 @@ def render_comment(text):
     # TODO(g2): 返回 '<p>' + 转义后的文本 + '</p>'
     raise NotImplementedError("g2")
 ''',
+        vulnerable='''def escape_html(text):
+    return text
+
+def render_comment(text):
+    return "<p>" + text + "</p>"
+''',
         gaps=[
             Gap("g1", "转义五种危险字符", func="escape_html",  min_lines=4),
             Gap("g2", "用 g1 生成安全 HTML", func="render_comment",  min_lines=3),
@@ -291,6 +331,14 @@ def make_token():
 def verify_token(expected, given):
     # TODO(g2): 先校验 given 是 64 位十六进制，再常数时间比较
     raise NotImplementedError("g2")
+''',
+        vulnerable='''import random
+
+def make_token():
+    return str(random.randint(0, 9999))
+
+def verify_token(expected, given):
+    return expected == given
 ''',
         gaps=[
             Gap("g1", "密码学安全随机 token", func="make_token",  min_lines=2),
@@ -346,6 +394,21 @@ def new_session():
 def check_session(session_id, known_sessions):
     # TODO(h4): 校验格式并在已知集合中常数时间查找
     raise NotImplementedError("h4")
+''',
+        vulnerable='''import hashlib
+import random
+
+def hash_password(password, salt=None):
+    return hashlib.md5(password.encode()).hexdigest()
+
+def verify_password(password, stored):
+    return hash_password(password) == stored
+
+def new_session():
+    return str(random.randint(1000, 9999))
+
+def check_session(session_id, known_sessions):
+    return session_id in known_sessions
 ''',
         gaps=[
             Gap("h1", "PBKDF2 + 随机 salt", func="hash_password",  min_lines=7),
@@ -418,6 +481,21 @@ def clean_filename(value):
 def parse_json_object(text):
     # TODO(h4): 只接受 JSON 对象（dict），其它一律返回 None
     raise NotImplementedError("h4")
+''',
+        vulnerable='''import re
+import json
+
+def valid_email(value):
+    return re.search(r"@", value) is not None
+
+def safe_int(value, lo=0, hi=100):
+    return int(value)
+
+def clean_filename(value):
+    return value
+
+def parse_json_object(text):
+    return json.loads(text)
 ''',
         gaps=[
             Gap("h1", "邮箱正则 + 类型/长度检查", func="valid_email",  min_lines=6),
@@ -497,6 +575,22 @@ def constant_equal(a, b):
     # TODO(h4): 常数时间比较两个字符串，长度不同也安全返回 False
     raise NotImplementedError("h4")
 ''',
+        vulnerable='''import hashlib
+
+DEFAULT_KEY = b"change-me"
+
+def sign(message, key=DEFAULT_KEY):
+    return hashlib.md5(message.encode() + key).hexdigest()
+
+def verify(message, signature, key=DEFAULT_KEY):
+    return sign(message, key) == signature
+
+def make_nonce():
+    return "12345678"
+
+def constant_equal(a, b):
+    return a == b
+''',
         gaps=[
             Gap("h1", "HMAC-SHA256 签名", func="sign",  min_lines=3),
             Gap("h2", "HMAC 常数时间校验", func="verify",  min_lines=4),
@@ -562,6 +656,24 @@ def list_files(root=ROOT):
 def read_bytes(name, root=ROOT):
     # TODO(h4): 用 resolve 校验后读取字节，失败返回 None
     raise NotImplementedError("h4")
+''',
+        vulnerable='''import os
+
+ROOT = "/srv/uploads"
+MAX_SIZE = 1024 * 1024
+
+def resolve(name, root=ROOT):
+    return os.path.join(root, name)
+
+def upload_path(name, size):
+    return resolve(name)
+
+def list_files(root=ROOT):
+    return os.listdir(root)
+
+def read_bytes(name, root=ROOT):
+    with open(resolve(name, root), "rb") as fh:
+        return fh.read()
 ''',
         gaps=[
             Gap("h1", "realpath + commonpath 防穿越", func="resolve",  min_lines=7),

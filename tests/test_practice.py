@@ -29,6 +29,19 @@ def test_reference_solutions_pass_all_challenges():
         assert a.passed, f"{c.id} reference did not pass"
 
 
+def test_every_challenge_ships_vulnerable_original():
+    for c in challenges.all_challenges():
+        assert c.vulnerable.strip(), f"{c.id} has no vulnerable original"
+        assert c.public_dict()["vulnerable"] == c.vulnerable
+
+
+def test_vulnerable_original_never_passes():
+    for c in challenges.all_challenges():
+        a = engine.grade(c, c.vulnerable)
+        assert not a.passed, f"{c.id} original dangerous code passed"
+        assert a.breakdown.completeness == 0.0, f"{c.id} counted as rewritten"
+
+
 def test_starter_code_fails():
     c = challenges.by_id("E01-safe-divide")
     a = engine.grade(c, c.starter)

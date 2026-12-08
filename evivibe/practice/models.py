@@ -40,6 +40,7 @@ class Challenge:
     gaps: List[Gap]
     tests: List[TestCase]
     reference: str                    # reference solution (for hint / reveal)
+    vulnerable: str = ""              # original code containing the real flaw
     hints: List[str] = field(default_factory=list)
     forbidden: List[str] = field(default_factory=list)  # regex that must be absent
     tags: List[str] = field(default_factory=list)

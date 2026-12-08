@@ -15,7 +15,7 @@ from __future__ import annotations
 import html
 import json
 import math
-from typing import Dict, List
+from typing import Dict, List, Optional, Sequence
 
 from .schema import EvaluationReport
 
@@ -44,13 +44,20 @@ _SEV_STYLE = {
 }
 
 
-def render_html(report: EvaluationReport) -> str:
-    """Render an EvaluationReport to a standalone HTML string."""
+def render_html(report: EvaluationReport,
+                disputes: Optional[Sequence] = None) -> str:
+    """Render an EvaluationReport to a standalone HTML string.
+
+    ``disputes`` are user challenges joined at presentation time; the report
+    itself remains a deterministic snapshot of the evaluation.
+    """
     # dimension_scores: Dict[str, DimensionScore] -> flat Dict[str, float]
     dims = {k: v.score for k, v in report.dimension_scores.items()}
     radar = _radar_svg(dims)
     gates = _gates_html(report)
-    findings = _findings_html(report)
+    by_finding = _dispute_index(disputes)
+    findings = _findings_html(report, by_finding)
+    contest_section = _contest_section(disputes)
     evidence = _evidence_html(report)
 
     score_color = "#0F6E56" if report.status == "accepted" else "#A32D2D"
@@ -72,6 +79,7 @@ def render_html(report: EvaluationReport) -> str:
         gates=gates,
         findings=findings,
         findings_count=len(report.findings),
+        contest_section=contest_section,
         evidence=evidence,
         evidence_count=len(report.evidence),
         reviewers=_reviewers_html(report),
@@ -158,8 +166,67 @@ def _gates_html(report: EvaluationReport) -> str:
     return "".join(cells)
 
 
-def _findings_html(report: EvaluationReport) -> str:
+def _dget(d, key, default=""):
+    if isinstance(d, dict):
+        return d.get(key, default)
+    return getattr(d, key, default)
+
+
+def _dispute_index(disputes: Optional[Sequence]) -> Dict[str, object]:
+    out: Dict[str, object] = {}
+    for d in (disputes or []):
+        out[_dget(d, "finding_id", "")] = d
+    return out
+
+
+_CONTEST_LABEL = {
+    "open": "已质疑 · 待复核",
+    "accepted": "质疑成立 · 已修正",
+    "rejected": "质疑未采纳 · 已复核",
+}
+
+
+def _contest_badge(d) -> str:
+    if d is None:
+        return ""
+    status = _dget(d, "status", "open")
+    label = _CONTEST_LABEL.get(status, status)
+    parts = [f'<span class="cf-badge {html.escape(status)}">'
+             f'{html.escape(label)}</span>',
+             f'<div class="cf-reason">{html.escape(str(_dget(d, "reason", "")))}</div>']
+    counter = _dget(d, "counter_evidence", "")
+    if counter:
+        parts.append(f'<div class="cf-reason">反证：{html.escape(str(counter))}</div>')
+    resolution = _dget(d, "resolution", "")
+    if resolution:
+        parts.append(f'<div class="cf-reason">复核：{html.escape(str(resolution))}</div>')
+    return "".join(parts)
+
+
+def _contest_section(disputes: Optional[Sequence]) -> str:
+    rows = []
+    for d in (disputes or []):
+        status = _dget(d, "status", "open")
+        rows.append(
+            f'<li><span class="cf-badge {html.escape(status)}">'
+            f'{html.escape(_CONTEST_LABEL.get(status, status))}</span>'
+            f'<div class="cf-target">{html.escape(str(_dget(d, "finding_title", "")))}'
+            f' <span class="small mono">{html.escape(str(_dget(d, "finding_id", "")))}</span></div>'
+            f'<div class="cf-reason">{html.escape(str(_dget(d, "reason", "")))}</div>'
+            f'<div class="cf-reason">{html.escape(str(_dget(d, "counter_evidence", "")))}</div>'
+            f'<div class="cf-reason">{html.escape(str(_dget(d, "resolution", "")))}</div></li>')
+    if not rows:
+        return ""
+    return ('<h2>用户质疑 · %d 条</h2><p class="sub">'
+            '以下质疑由作品作者提交，与原始证据一并保留；'
+            '评审报告不因提交质疑而自动改分。</p>'
+            '<ul class="clist">%s</ul>' % (len(rows), "".join(rows)))
+
+
+def _findings_html(report: EvaluationReport,
+                   by_finding: Optional[Dict[str, object]] = None) -> str:
     ev_index = {e.id: e for e in report.evidence}
+    by_finding = by_finding or {}
     items = []
     for f in report.findings:
         color, bg, sev_label = _SEV_STYLE.get(
@@ -179,7 +246,8 @@ def _findings_html(report: EvaluationReport) -> str:
             f'<span class="dim-tag">{html.escape(f.dimension)}</span>'
             f'<span class="ft">{html.escape(f.title)}</span></div>'
             f'<div class="fd">{html.escape(f.detail)}</div>'
-            f'<div class="fe">证据：{ev_html}</div></li>')
+            f'<div class="fe">证据：{ev_html}</div>'
+            f'{_contest_badge(by_finding.get(f.id))}</li>')
     if not items:
         return '<p class="dim">未发现缺陷。</p>'
     return '<ul class="flist">' + "".join(items) + "</ul>"
@@ -253,6 +321,13 @@ th{{color:var(--mut);font-weight:500;font-size:12px}}
 .small{{font-size:10px;color:var(--mut)}}
 .dim{{color:var(--mut)}}
 .rvtag{{display:inline-block;background:var(--soft);border:1px solid var(--bd);border-radius:6px;padding:4px 10px;font-size:12px;color:var(--mut);margin:0 8px 8px 0}}
+.cf-badge{{display:inline-block;font-size:11px;font-weight:500;padding:2px 9px;border-radius:999px;background:#FAEEDA;color:#854F0B;border:1px solid #EFD9AC}}
+.cf-badge.accepted{{background:#FCEBEB;color:#A32D2D;border-color:#F2C4C4}}
+.cf-badge.rejected{{background:var(--soft);color:var(--mut);border-color:var(--bd)}}
+.cf-reason{{font-size:12px;color:var(--mut);line-height:1.6;margin-top:4px}}
+.cf-target{{font-size:13px;font-weight:500;margin:6px 0 2px}}
+.clist{{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}}
+.clist li{{border:1px solid var(--bd);border-radius:9px;padding:12px 14px}}
 footer{{margin-top:32px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:12px;text-align:center}}
 </style></head>
 <body><div class="wrap">
@@ -279,13 +354,14 @@ footer{{margin-top:32px;padding-top:16px;border-top:1px solid var(--bd);color:va
 
 <h2>缺陷清单 · {findings_count} 项</h2>
 {findings}
+{contest_section}
 
 <h2>评审器</h2>
 <div>{reviewers}</div>
 
 <h2>证据池 · {evidence_count} 条</h2>
 <table>
-<thead><tr><th>ID</th><th>类型</th><th>来源</th><th>摘要</th><th>摘要摘要</th></tr></thead>
+<thead><tr><th>ID</th><th>类型</th><th>来源</th><th>摘要</th><th>证据指纹</th></tr></thead>
 <tbody>{evidence}</tbody>
 </table>
 
@@ -294,9 +370,10 @@ footer{{margin-top:32px;padding-top:16px;border-top:1px solid var(--bd);color:va
 </div></body></html>"""
 
 
-def write_html(report: EvaluationReport, path: str) -> str:
+def write_html(report: EvaluationReport, path: str,
+               disputes: Optional[Sequence] = None) -> str:
     """Render and write the HTML report, returning the path."""
-    html_str = render_html(report)
+    html_str = render_html(report, disputes)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(html_str)
     return path
