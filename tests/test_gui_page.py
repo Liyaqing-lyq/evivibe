@@ -8,9 +8,9 @@ from evivibe.gui import _PAGE, _should_auto_static
 
 
 def _inline_js():
-    match = re.search(r"<script>(.*?)</script>", _PAGE, re.S)
-    assert match, "GUI page has no <script> block"
-    return match.group(1)
+    blocks = re.findall(r"<script>(.*?)</script>", _PAGE, re.S)
+    assert blocks, "GUI page has no <script> block"
+    return "\n".join(blocks)
 
 
 def _has_raw_newline_in_js_string(js):
@@ -78,3 +78,28 @@ def test_auto_static_without_runtime_trace(tmp_path):
     assert _should_auto_static(str(tmp_path), True) is False
     (tmp_path / "runtime_trace.json").write_text("{}", encoding="utf-8")
     assert _should_auto_static(str(tmp_path), False) is False
+
+
+def test_page_has_dark_theme_toggle_and_glass_brand():
+    assert 'data-theme="dark"' in _PAGE
+    assert 'id="theme-toggle"' in _PAGE
+    assert "brand-mark" in _PAGE
+    assert "toggleTheme" in _inline_js()
+
+
+def test_page_has_oj_editor_controls():
+    for token in ("pl-gutter", "pl-highlight", "pl-active-line", "pl-caret",
+                  "insertIndentNewline", "indentSelection", "autoPair",
+                  "highlightPython", "Ctrl"):
+        assert token in _PAGE, "missing OJ editor control: %s" % token
+
+
+def test_challenge_bank_expanded_to_24():
+    from evivibe.practice import challenges
+
+    items = challenges.all_challenges()
+    assert len(items) >= 24
+    ids = [c.id for c in items]
+    assert len(ids) == len(set(ids)), "duplicate challenge id"
+    for c in items:
+        assert c.vulnerable.strip(), "%s has no vulnerable original" % c.id

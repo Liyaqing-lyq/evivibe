@@ -22,10 +22,33 @@ each finding maps to evidence digests.
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Dict, List, Tuple
 
 from .schema import (DimensionScore, Evidence, EvaluationReport, Finding,
                      GateResult, ReviewResult, TaskResult)
+
+
+def _snippet_matches(f: Finding, ev_by_id: Dict[str, Evidence]) -> bool:
+    """S2: the verbatim quote must appear in the payload of a cited evidence.
+
+    The old channel only checked that a line number fell inside a supplied
+    window, which a model can satisfy by copying the number from the margin.
+    Requiring the quoted source text turns evidence binding into a real
+    constraint instead of a formatting check.
+    """
+    want = re.sub(r"\s+", "", f.evidence_snippet or "").lower()
+    if len(want) < 4:
+        return False
+    for i in f.evidence_ids:
+        e = ev_by_id.get(i)
+        if e is None:
+            continue
+        hay = json.dumps(e.payload, ensure_ascii=False, default=str) + " " + e.summary
+        if want in re.sub(r"\s+", "", hay).lower():
+            return True
+    return False
 
 
 def bind_evidence(
@@ -35,18 +58,43 @@ def bind_evidence(
 ) -> Tuple[List[Finding], List[Finding]]:
     """Split findings into (bound, unbound) after resolving evidence ids.
 
-    A finding is *bound* iff every id it cites exists in the evidence pool.
+    A finding is *bound* iff every id it cites exists in the evidence pool
+    AND (when enabled) its verbatim snippet matches that evidence.
     Unbound findings are kept with reduced confidence (soft) or dropped
     (strict) by the caller.
     """
     ev_ids = {e.id for e in evidence}
+    require_snippet = bool((cfg.get("evidence_snippet") or {}).get("require", False))
+    ev_by_id = {e.id: e for e in evidence}
     bound, unbound = [], []
     for f in findings:
-        if f.evidence_ids and all(i in ev_ids for i in f.evidence_ids):
-            bound.append(f)
-        else:
-            unbound.append(f)
+        ok = bool(f.evidence_ids) and all(i in ev_ids for i in f.evidence_ids)
+        if ok and require_snippet and f.evidence_snippet:
+            ok = _snippet_matches(f, ev_by_id)
+        (bound if ok else unbound).append(f)
     return bound, unbound
+
+
+def apply_calibration(reviews: List[ReviewResult], cfg: Dict) -> List[ReviewResult]:
+    """S4: map reviewer confidence through the fitted isotonic table.
+
+    Deliberately scoped.  The shipped table was fitted on PR-localisation
+    findings; applying it to the holistic work-scoring reviewers without a
+    transfer study would be unsound.  Set ``calibration.scope`` to ``work``
+    or ``all`` to opt in.
+    """
+    cal_cfg = cfg.get("calibration") or {}
+    if not cal_cfg.get("enabled") or cal_cfg.get("scope") not in ("work", "all"):
+        return reviews
+    from .calibration import ConfidenceCalibrator
+    cal = ConfidenceCalibrator.load()
+    for r in reviews:
+        for f in r.findings:
+            if not f.confidence_raw:
+                f.confidence_raw = f.confidence
+            f.calibrated_confidence = round(cal.transform(f.confidence), 4)
+            f.confidence = f.calibrated_confidence
+    return reviews
 
 
 def apply_evidence_policy(
@@ -119,6 +167,7 @@ def aggregate(
 ) -> EvaluationReport:
     """Run the full aggregation pipeline and produce the final report."""
     reviews = apply_evidence_policy(reviews, evidence, cfg)
+    reviews = apply_calibration(reviews, cfg)
     dim_scores = dimension_scores(reviews, cfg)
 
     # Dimensions with no findings keep the neutral prior; low-evidence ones
@@ -152,6 +201,9 @@ def aggregate(
         config={"weights": weights,
                 "evidence_binding": cfg.get("evidence_binding"),
                 "reviewer_backend": cfg.get("reviewer_backend"),
-                "modalities": cfg.get("modalities", {})},
+                "modalities": cfg.get("modalities", {}),
+                "calibration_scope": (cfg.get("calibration") or {}).get("scope"),
+                "evidence_snippet_required": bool(
+                    (cfg.get("evidence_snippet") or {}).get("require"))},
     )
     return report

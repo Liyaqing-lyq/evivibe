@@ -1,0 +1,49 @@
+{
+  "source": "EviVibe v2 PR-localisation findings (492 cases)",
+  "method": "isotonic regression (pool-adjacent-violators)",
+  "n_samples": 1061,
+  "ece_raw": 0.1871,
+  "ece_cv": 0.0312,
+  "breakpoints": [
+    {
+      "upto": 0.1,
+      "value": 0.0
+    },
+    {
+      "upto": 0.3,
+      "value": 0.3913
+    },
+    {
+      "upto": 0.45,
+      "value": 0.3922
+    },
+    {
+      "upto": 0.55,
+      "value": 0.4156
+    },
+    {
+      "upto": 0.8,
+      "value": 0.4806
+    },
+    {
+      "upto": 0.85,
+      "value": 0.5521
+    },
+    {
+      "upto": 0.9,
+      "value": 0.7012
+    },
+    {
+      "upto": 0.95,
+      "value": 0.7961
+    },
+    {
+      "upto": 0.97,
+      "value": 0.8
+    },
+    {
+      "upto": 0.98,
+      "value": 1.0
+    }
+  ]
+}

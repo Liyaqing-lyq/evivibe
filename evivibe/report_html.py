@@ -38,9 +38,9 @@ _GATE_LABELS = {
 }
 
 _SEV_STYLE = {
-    "critical": ("#A32D2D", "#FCEBEB", "阻断"),
-    "major": ("#854F0B", "#FAEEDA", "严重"),
-    "minor": ("#185FA5", "#E6F1FB", "轻微"),
+    "critical": ("#d2443b", "rgba(210,68,59,.1)", "阻断"),
+    "major": ("#9a6b12", "rgba(154,107,18,.1)", "严重"),
+    "minor": ("#0071e3", "rgba(0,113,227,.1)", "轻微"),
 }
 
 
@@ -60,11 +60,11 @@ def render_html(report: EvaluationReport,
     contest_section = _contest_section(disputes)
     evidence = _evidence_html(report)
 
-    score_color = "#0F6E56" if report.status == "accepted" else "#A32D2D"
+    score_color = "#1d8a5e" if report.status == "accepted" else "#d2443b"
     status_label = {"accepted": "通过评测", "gated": "被硬门槛拦截",
                     "error": "评测异常"}.get(report.status, report.status)
-    status_color = {"accepted": "#0F6E56", "gated": "#A32D2D",
-                    "error": "#854F0B"}.get(report.status, "#444")
+    status_color = {"accepted": "#1d8a5e", "gated": "#d2443b",
+                    "error": "#9a6b12"}.get(report.status, "#6e6e73")
 
     return _TEMPLATE.format(
         work_id=html.escape(report.work_id),
@@ -106,17 +106,17 @@ def _radar_svg(dims: Dict[str, float]) -> str:
     # grid rings
     rings = "".join(
         f'<polygon points="{" ".join(pt(i, v) for i in range(n))}" '
-        f'fill="none" stroke="#D3D1C7" stroke-width="0.5"/>'
+        f'fill="none" stroke="#d2d2d7" stroke-width="0.5"/>'
         for v in (25, 50, 75, 100))
 
     spokes = "".join(
         f'<line x1="{cx}" y1="{cy}" x2="{pt(i, 100).split(",")[0]}" '
-        f'y2="{pt(i, 100).split(",")[1]}" stroke="#D3D1C7" '
+        f'y2="{pt(i, 100).split(",")[1]}" stroke="#d2d2d7" '
         f'stroke-width="0.5"/>' for i in range(n))
 
     data = "".join(
         f'<polygon points="{" ".join(pt(i, dims.get(l, 0)) for i, l in enumerate(labels))}" '
-        f'fill="rgba(31,122,77,0.18)" stroke="#0F6E56" stroke-width="2"/>')
+        f'fill="rgba(0,113,227,0.14)" stroke="#0071e3" stroke-width="2"/>')
 
     labs = ""
     for i, key in enumerate(labels):
@@ -130,8 +130,8 @@ def _radar_svg(dims: Dict[str, float]) -> str:
             anchor = "end"
         val = dims.get(key, 0)
         labs += (f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anchor}" '
-                 f'font-size="12" fill="#444441" dominant-baseline="central">'
-                 f'{_DIM_LABELS[key]} <tspan fill="#888780">{val:.0f}</tspan></text>')
+                 f'font-size="12" fill="#1d1d1f" dominant-baseline="central">'
+                 f'{_DIM_LABELS[key]} <tspan fill="#6e6e73">{val:.0f}</tspan></text>')
 
     return (f'<svg viewBox="0 0 380 380" width="380" height="380" '
             f'role="img" aria-label="八维质量雷达图">{rings}{spokes}{data}{labs}</svg>')
@@ -141,8 +141,8 @@ def _dim_rows_html(dims: Dict[str, float]) -> str:
     rows = []
     for key, label in _DIM_LABELS.items():
         v = dims.get(key, 0.0)
-        color = ("#0F6E56" if v >= 75 else "#BA7517" if v >= 50
-                 else "#A32D2D")
+        color = ("#1d8a5e" if v >= 75 else "#9a6b12" if v >= 50
+                 else "#d2443b")
         rows.append(
             f'<tr><td class="dl">{label}</td>'
             f'<td class="dv" style="color:{color}">{v:.1f}</td>'
@@ -277,58 +277,70 @@ _TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EviVibe 评测报告 — {work_id}</title>
+<script>
+var q=new URLSearchParams(location.search).get('theme');
+var t=q||(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+if(t==='dark')document.documentElement.setAttribute('data-theme','dark');
+</script>
 <style>
-:root{{--fg:#2C2C2A;--mut:#5F5E5A;--bd:#D3D1C7;--bg:#FFFFFF;--soft:#F1EFE8;}}
+:root{{--fg:#1d1d1f;--mut:#86868b;--bd:rgba(0,0,0,.09);--bg:#ffffff;--soft:#f5f5f7;--brand:#007aff;--ok:#2f7d5b;--bad:#b3493f;--warn:#8a6d3b;}}
+html[data-theme="dark"]{{--fg:#f5f5f7;--mut:#8e8e96;--bd:rgba(255,255,255,.09);--bg:#16161a;--soft:#0b0b0e;--brand:#0a84ff;--ok:#4ade9b;--bad:#ff7a6e;--warn:#e2bd6b;}}
+html[data-theme="dark"] .wrap{{box-shadow:0 2px 24px rgba(0,0,0,.4)}}
+html[data-theme="dark"] .gate.pass{{border-color:rgba(74,222,155,.22);background:rgba(74,222,155,.08)}}
+html[data-theme="dark"] .gate.fail{{border-color:rgba(255,122,110,.22);background:rgba(255,122,110,.08)}}
+html[data-theme="dark"] .cf-badge{{background:rgba(226,189,107,.12);border-color:rgba(226,189,107,.22)}}
+html[data-theme="dark"] .cf-badge.accepted{{background:rgba(255,122,110,.12);border-color:rgba(255,122,110,.22)}}
 *{{box-sizing:border-box}}
-body{{margin:0;padding:24px;font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--soft);}}
-.wrap{{max-width:960px;margin:0 auto;background:var(--bg);border:1px solid var(--bd);border-radius:16px;padding:32px;}}
-h1{{font-size:20px;margin:0 0 4px;font-weight:500}}
-h2{{font-size:15px;margin:32px 0 12px;font-weight:500;border-bottom:1px solid var(--bd);padding-bottom:8px}}
-.sub{{color:var(--mut);font-size:13px}}
-.hero{{display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin-top:20px}}
+html{{-webkit-font-smoothing:antialiased}}
+body{{margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--soft)}}
+.wrap{{max-width:960px;margin:0 auto;background:var(--bg);border:1px solid var(--bd);border-radius:22px;padding:40px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 16px 48px rgba(0,0,0,.05)}}
+h1{{font-size:22px;margin:0 0 4px;font-weight:600;letter-spacing:-.02em}}
+h2{{font-size:15px;margin:40px 0 14px;font-weight:600;letter-spacing:-.01em}}
+.sub{{color:var(--mut);font-size:12px}}
+.hero{{display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin-top:28px}}
 .score{{text-align:center;min-width:140px}}
-.score .num{{font-size:56px;font-weight:500;line-height:1}}
-.score .lbl{{color:var(--mut);font-size:12px;margin-top:6px}}
-.status{{display:inline-block;margin-top:10px;padding:3px 12px;border-radius:999px;font-size:12px;font-weight:500}}
+.score .num{{font-size:60px;font-weight:600;line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}}
+.score .lbl{{color:var(--mut);font-size:12px;margin-top:8px}}
+.status{{display:inline-block;margin-top:12px;padding:5px 14px;border-radius:980px;font-size:11.5px;font-weight:500}}
 table{{border-collapse:collapse;width:100%;font-size:13px}}
-td,th{{padding:8px 10px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:top}}
+td,th{{padding:9px 10px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:top}}
 th{{color:var(--mut);font-weight:500;font-size:12px}}
 .dl{{white-space:nowrap}}
-.dv{{text-align:right;font-weight:500;width:56px}}
+.dv{{text-align:right;font-weight:600;width:56px;font-variant-numeric:tabular-nums}}
 .dbar{{width:100%}}
-.bar{{height:8px;background:var(--soft);border-radius:4px;overflow:hidden}}
-.bar-fill{{height:100%;border-radius:4px}}
-.gates{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}}
-.gate{{border:1px solid var(--bd);border-radius:10px;padding:12px;font-size:13px}}
-.gate.pass{{border-color:#9FE1CB;background:#E1F5EE}}
-.gate.fail{{border-color:#F7C1C1;background:#FCEBEB}}
+.bar{{height:6px;background:rgba(118,118,128,.14);border-radius:3px;overflow:hidden}}
+.bar-fill{{height:100%;border-radius:3px}}
+.gates{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}}
+.gate{{border:1px solid var(--bd);border-radius:14px;padding:14px;font-size:13px;background:var(--soft)}}
+.gate.pass{{border-color:rgba(29,138,94,.22);background:rgba(29,138,94,.08)}}
+.gate.fail{{border-color:rgba(210,68,59,.22);background:rgba(210,68,59,.08)}}
 .gl{{color:var(--mut);font-size:12px}}
-.gs{{font-weight:500;margin:4px 0}}
-.gate.pass .gs{{color:#0F6E56}}
-.gate.fail .gs{{color:#A32D2D}}
+.gs{{font-weight:600;margin:4px 0}}
+.gate.pass .gs{{color:var(--ok)}}
+.gate.fail .gs{{color:var(--bad)}}
 .gr{{color:var(--mut);font-size:12px}}
-.flist{{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:14px}}
-.finding{{border:1px solid var(--bd);border-radius:10px;padding:14px}}
-.fh{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}}
-.sev{{font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px}}
-.dim-tag{{font-size:11px;color:var(--mut);border:1px solid var(--bd);border-radius:999px;padding:2px 8px}}
-.ft{{font-weight:500;font-size:13px}}
-.fd{{color:var(--fg);font-size:13px;line-height:1.6;margin-bottom:8px}}
+.flist{{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}}
+.finding{{border:1px solid var(--bd);border-radius:14px;padding:16px 18px;background:var(--soft)}}
+.fh{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}}
+.sev{{font-size:11px;font-weight:500;padding:3px 10px;border-radius:980px}}
+.dim-tag{{font-size:11px;color:var(--mut);border:1px solid var(--bd);border-radius:980px;padding:3px 10px;background:var(--bg)}}
+.ft{{font-weight:600;font-size:13px}}
+.fd{{color:var(--fg);font-size:13px;line-height:1.65;margin-bottom:8px}}
 .fe{{font-size:12px;color:var(--mut)}}
-.evlink{{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#185FA5;text-decoration:none}}
-.evlink.bad{{color:#A32D2D}}
+.evlink{{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--brand);text-decoration:none}}
+.evlink.bad{{color:var(--bad)}}
 .mono{{font-family:ui-monospace,Consolas,monospace;font-size:11px}}
 .small{{font-size:10px;color:var(--mut)}}
 .dim{{color:var(--mut)}}
-.rvtag{{display:inline-block;background:var(--soft);border:1px solid var(--bd);border-radius:6px;padding:4px 10px;font-size:12px;color:var(--mut);margin:0 8px 8px 0}}
-.cf-badge{{display:inline-block;font-size:11px;font-weight:500;padding:2px 9px;border-radius:999px;background:#FAEEDA;color:#854F0B;border:1px solid #EFD9AC}}
-.cf-badge.accepted{{background:#FCEBEB;color:#A32D2D;border-color:#F2C4C4}}
+.rvtag{{display:inline-block;background:var(--soft);border:1px solid var(--bd);border-radius:980px;padding:5px 12px;font-size:12px;color:var(--mut);margin:0 8px 8px 0}}
+.cf-badge{{display:inline-block;font-size:11px;font-weight:500;padding:3px 10px;border-radius:980px;background:rgba(154,107,18,.1);color:var(--warn);border:1px solid rgba(154,107,18,.2)}}
+.cf-badge.accepted{{background:rgba(210,68,59,.1);color:var(--bad);border-color:rgba(210,68,59,.22)}}
 .cf-badge.rejected{{background:var(--soft);color:var(--mut);border-color:var(--bd)}}
 .cf-reason{{font-size:12px;color:var(--mut);line-height:1.6;margin-top:4px}}
 .cf-target{{font-size:13px;font-weight:500;margin:6px 0 2px}}
-.clist{{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}}
-.clist li{{border:1px solid var(--bd);border-radius:9px;padding:12px 14px}}
-footer{{margin-top:32px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:12px;text-align:center}}
+.clist{{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}}
+.clist li{{border:1px solid var(--bd);border-radius:14px;padding:14px 16px;background:var(--soft)}}
+footer{{margin-top:40px;padding-top:18px;border-top:1px solid var(--bd);color:var(--mut);font-size:12px;text-align:center}}
 </style></head>
 <body><div class="wrap">
 <h1>EviVibe 评测报告 · {work_id}</h1>

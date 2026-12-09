@@ -728,6 +728,714 @@ def read_bytes(name, root=ROOT):
     ),
 ]
 
+# ---------------------------------------------------------------------------
+# Batch 2: twelve more real-world defects. Each entry ships a runnable
+# vulnerable original, a reference rewrite, and hidden tests.
+# ---------------------------------------------------------------------------
+CHALLENGES += [
+
+    # ---------------------------- EASY (batch 2) --------------------------
+    Challenge(
+        id="E05-safe-deserialize",
+        title="来路不明的数据包",
+        difficulty="easy",
+        category="security",
+        description="接口直接反序列化外部数据，攻击者可以借此执行任意代码。改成只解析 JSON：失败、非字符串或不是对象时一律返回 None。",
+        starter=r'''import json
+
+def safe_load(raw):
+    # TODO(g1): 用 json 解析，失败返回 None
+    raise NotImplementedError("g1")
+''',
+        vulnerable=r'''import pickle
+
+def safe_load(raw):
+    return pickle.loads(raw)
+''',
+        gaps=[Gap("g1", "json 解析且异常安全", func="safe_load", min_lines=3)],
+        tests=[
+            TestCase("合法对象", "safe_load('{\"a\": 1}')", {"a": 1}),
+            TestCase("非法 JSON", "safe_load('not json')", None),
+            TestCase("数组拒绝", "safe_load('[1,2]')", None),
+            TestCase("None 输入", "safe_load(None)", None),
+        ],
+        reference=r'''import json
+
+def safe_load(raw):
+    try:
+        obj = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    return obj if isinstance(obj, dict) else None
+''',
+        hints=["json.loads 不会执行代码", "先 try/except，再判断结果是不是 dict"],
+        forbidden=[r"pickle", r"\beval\(", r"\bexec\("],
+        tags=["反序列化", "代码执行"], est_minutes=5,
+    ),
+
+    Challenge(
+        id="E06-mutable-default",
+        title="会记住上一次的列表",
+        difficulty="easy",
+        category="bug",
+        description="函数用了可变对象作默认参数，多次调用之间会共享同一个列表，导致数据串到一起。改成不可变默认值，并在函数内部新建列表。",
+        starter=r'''def add_item(value, bucket=None):
+    # TODO(g1): 每次调用使用独立的新列表
+    raise NotImplementedError("g1")
+''',
+        vulnerable=r'''def add_item(value, bucket=[]):
+    bucket.append(value)
+    return bucket
+''',
+        gaps=[Gap("g1", "默认参数不用可变对象", func="add_item", min_lines=4)],
+        tests=[
+            TestCase("单次调用", "add_item(1)", [1]),
+            TestCase("不累积", "add_item(2)", [2]),
+            TestCase("传入已有列表", "add_item(3, [0])", [0, 3]),
+        ],
+        reference=r'''def add_item(value, bucket=None):
+    if bucket is None:
+        bucket = []
+    bucket.append(value)
+    return bucket
+''',
+        hints=["默认值写成 None", "在函数体里判断并新建列表"],
+        forbidden=[r"def\s+add_item\([^)]*=\s*\["],
+        tags=["可变默认参数", "状态污染"], est_minutes=4,
+    ),
+
+    Challenge(
+        id="E07-bare-except",
+        title="什么都吞掉的 except",
+        difficulty="easy",
+        category="bug",
+        description="裸 except 会连键盘中断和系统退出一起吞掉，还会掩盖真实错误。改成只捕获明确的异常类型，转换失败返回 None。",
+        starter=r'''def to_int(value):
+    # TODO(g1): 只捕获 ValueError / TypeError，失败返回 None
+    raise NotImplementedError("g1")
+''',
+        vulnerable=r'''def to_int(value):
+    try:
+        return int(value)
+    except:
+        return 0
+''',
+        gaps=[Gap("g1", "捕获具体异常并返回 None", func="to_int", min_lines=4)],
+        tests=[
+            TestCase("正常转换", "to_int('12')", 12),
+            TestCase("非法输入", "to_int('x')", None),
+            TestCase("None 输入", "to_int(None)", None),
+        ],
+        reference=r'''def to_int(value):
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        return None
+''',
+        hints=["写出异常元组，不要留空", "失败时返回 None 而不是 0"],
+        forbidden=[r"except\s*:"],
+        tags=["异常处理", "健壮性"], est_minutes=4,
+    ),
+
+    Challenge(
+        id="E08-open-redirect",
+        title="跳转到外部站点",
+        difficulty="easy",
+        category="security",
+        description="登录后的跳转地址直接取自用户参数，可以被换成钓鱼站点。只允许以单个斜杠开头的站内相对路径，其它情况返回 None。",
+        starter=r'''def safe_redirect(target):
+    # TODO(g1): 只允许站内相对路径，否则返回 None
+    raise NotImplementedError("g1")
+''',
+        vulnerable=r'''def safe_redirect(target):
+    return target
+''',
+        gaps=[Gap("g1", "校验站内相对路径", func="safe_redirect", min_lines=4)],
+        tests=[
+            TestCase("站内路径", "safe_redirect('/home')", "/home"),
+            TestCase("外站拒绝", "safe_redirect('https://evil.example')", None),
+            TestCase("协议相对拒绝", "safe_redirect('//evil.example')", None),
+            TestCase("空值拒绝", "safe_redirect(None)", None),
+        ],
+        reference=r'''def safe_redirect(target):
+    if not isinstance(target, str) or not target.startswith('/'):
+        return None
+    if target.startswith('//'):
+        return None
+    return target
+''',
+        hints=["先判类型和首字符", "'//' 开头属于协议相对 URL，也要拒绝"],
+        forbidden=[r"def\s+safe_redirect\([^)]*\):\s*return\s+target"],
+        tags=["开放重定向", "输入校验"], est_minutes=5,
+    ),
+
+    # --------------------------- MEDIUM (batch 2) -------------------------
+    Challenge(
+        id="M05-header-crlf",
+        title="被换行截断的响应头",
+        difficulty="medium",
+        category="security",
+        description="响应头由用户输入直接拼成，注入回车换行就能伪造额外响应头。补全两个函数：build_header 拒绝含控制字符或非法名字的值，write_headers 跳过被拒绝的条目。",
+        starter=r'''def build_header(name, value):
+    # TODO(g1): 校验 name / value，非法返回 None
+    raise NotImplementedError("g1")
+
+def write_headers(pairs):
+    # TODO(g2): 逐条调用 g1，跳过非法项
+    raise NotImplementedError("g2")
+''',
+        vulnerable=r'''def build_header(name, value):
+    return name + ": " + value
+
+def write_headers(pairs):
+    return "\r\n".join(build_header(k, v) for k, v in pairs)
+''',
+        gaps=[
+            Gap("g1", "拒绝控制字符与非法头名", func="build_header", min_lines=5),
+            Gap("g2", "安全拼接头列表", func="write_headers", min_lines=3),
+        ],
+        tests=[
+            TestCase("正常头", "build_header('X-A', 'ok')", "X-A: ok"),
+            TestCase("CRLF 注入拒绝", "build_header('X-A', 'a' + chr(13) + chr(10) + 'evil')", None),
+            TestCase("非法项被跳过", "write_headers([('A','1'),('B',chr(13))])", "A: 1"),
+            TestCase("全部合法", "write_headers([('A','1'),('B','2')])", "A: 1" + chr(13) + chr(10) + "B: 2"),
+        ],
+        reference=r'''def build_header(name, value):
+    if not isinstance(name, str) or not isinstance(value, str):
+        return None
+    if "\r" in value or "\n" in value or ":" in name:
+        return None
+    return name + ": " + value
+
+def write_headers(pairs):
+    lines = []
+    for key, val in pairs:
+        line = build_header(key, val)
+        if line is not None:
+            lines.append(line)
+    return "\r\n".join(lines)
+''',
+        hints=["检查 value 里有没有 chr(13) / chr(10)", "写头时把 None 过滤掉"],
+        forbidden=[r"\.join\(build_header\("],
+        tags=["CRLF 注入", "HTTP"], est_minutes=10,
+    ),
+
+    Challenge(
+        id="M06-csv-formula",
+        title="会执行公式的表格",
+        difficulty="medium",
+        category="security",
+        description="导出 CSV 时用户内容以等号开头会被表格软件当成公式执行。补全两个函数：csv_cell 给危险前缀加单引号转义，csv_row 逐格调用它。",
+        starter=r'''def csv_cell(value):
+    # TODO(g1): 转义公式前缀，空值转空串
+    raise NotImplementedError("g1")
+
+def csv_row(values):
+    # TODO(g2): 逐格安全拼接
+    raise NotImplementedError("g2")
+''',
+        vulnerable=r'''def csv_cell(value):
+    return str(value)
+
+def csv_row(values):
+    return ",".join(csv_cell(v) for v in values)
+''',
+        gaps=[
+            Gap("g1", "转义公式前缀", func="csv_cell", min_lines=5),
+            Gap("g2", "逐格安全拼接", func="csv_row", min_lines=4),
+        ],
+        tests=[
+            TestCase("普通文本", "csv_cell('hello')", "hello"),
+            TestCase("公式被转义", "csv_cell('=1+1')", "'=1+1"),
+            TestCase("整行安全", "csv_row(['a','=SUM(1)'])", "a,'=SUM(1)"),
+            TestCase("空值", "csv_cell(None)", ""),
+        ],
+        reference=r'''def csv_cell(value):
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@"):
+        return "'" + text
+    return text
+
+def csv_row(values):
+    if not isinstance(values, (list, tuple)):
+        return ""
+    return ",".join(csv_cell(v) for v in values)
+''',
+        hints=["危险前缀是 = + - @", "前缀单引号可让表格按文本处理"],
+        forbidden=[r"def\s+csv_cell[^:]*:\s*return\s+str\(value\)"],
+        tags=["CSV 注入", "导出安全"], est_minutes=9,
+    ),
+
+    Challenge(
+        id="M07-ownership-check",
+        title="谁都能读的文档",
+        difficulty="medium",
+        category="security",
+        description="文档接口只判断 id 是否存在，没有校验归属，属于典型的越权访问。补全两个函数：can_read 校验资源归属，get_doc 在读取前调用它。",
+        starter=r'''RECORDS = {"doc-1": "alice", "doc-2": "bob"}
+
+def can_read(user, doc_id):
+    # TODO(g1): 校验资源归属与输入类型
+    raise NotImplementedError("g1")
+
+def get_doc(user, doc_id):
+    # TODO(g2): 读取前先校验
+    raise NotImplementedError("g2")
+''',
+        vulnerable=r'''RECORDS = {"doc-1": "alice", "doc-2": "bob"}
+
+def can_read(user, doc_id):
+    return doc_id in RECORDS
+
+def get_doc(user, doc_id):
+    return RECORDS.get(doc_id)
+''',
+        gaps=[
+            Gap("g1", "校验资源归属", func="can_read", min_lines=6),
+            Gap("g2", "读取前调用 g1", func="get_doc", min_lines=4),
+        ],
+        tests=[
+            TestCase("本人可读", "can_read('alice','doc-1')", True),
+            TestCase("他人被拒", "can_read('alice','doc-2')", False),
+            TestCase("匿名被拒", "can_read(None,'doc-1')", False),
+            TestCase("越权读取返回 None", "get_doc('alice','doc-2')", None),
+            TestCase("本人读取", "get_doc('bob','doc-2')", "bob"),
+        ],
+        reference=r'''RECORDS = {"doc-1": "alice", "doc-2": "bob"}
+
+def can_read(user, doc_id):
+    if not isinstance(user, str) or not user or not isinstance(doc_id, str):
+        return False
+    return RECORDS.get(doc_id) == user
+
+def get_doc(user, doc_id):
+    if not can_read(user, doc_id):
+        return None
+    return RECORDS.get(doc_id)
+''',
+        hints=["判断 owner 是否等于 user", "get_doc 不要直接返回 RECORDS.get"],
+        forbidden=[r"return\s+doc_id\s+in\s+RECORDS"],
+        tags=["越权访问", "IDOR"], est_minutes=10,
+    ),
+
+    Challenge(
+        id="M08-rate-window",
+        title="会崩掉的计数器",
+        difficulty="medium",
+        category="bug",
+        description="简易限流器对键和上限都没有校验，revoke/reset 遇到不存在的键还会抛异常。补全两个函数：allow 做类型与上限校验，reset 保证幂等不抛异常。",
+        starter=r'''HITS = {}
+
+def allow(key, limit=5):
+    # TODO(g1): 校验 key 与 limit，再计数
+    raise NotImplementedError("g1")
+
+def reset(key):
+    # TODO(g2): 幂等清理
+    raise NotImplementedError("g2")
+''',
+        vulnerable=r'''HITS = {}
+
+def allow(key, limit=5):
+    HITS[key] = HITS.get(key, 0) + 1
+    return HITS[key] <= limit
+
+def reset(key):
+    del HITS[key]
+''',
+        gaps=[
+            Gap("g1", "类型校验与计数上限", func="allow", min_lines=6),
+            Gap("g2", "幂等清理", func="reset", min_lines=3),
+        ],
+        tests=[
+            TestCase("首次允许", "allow('ip-1', 2)", True),
+            TestCase("第二次允许", "allow('ip-1', 2)", True),
+            TestCase("超限拒绝", "allow('ip-1', 2)", False),
+            TestCase("非法 key", "allow('', 2)", False),
+            TestCase("重复清理不抛异常", "reset('never-seen')", True),
+        ],
+        reference=r'''HITS = {}
+
+def allow(key, limit=5):
+    if not isinstance(key, str) or not key:
+        return False
+    if not isinstance(limit, int) or limit < 1:
+        return False
+    count = HITS.get(key, 0) + 1
+    HITS[key] = count
+    return count <= limit
+
+def reset(key):
+    HITS.pop(key, None)
+    return True
+''',
+        hints=["dict.pop(key, None) 不会抛 KeyError", "先校验再累加"],
+        forbidden=[r"del\s+HITS\["],
+        tags=["限流", "健壮性"], est_minutes=10,
+    ),
+
+    # ---------------------------- HARD (batch 2) --------------------------
+    Challenge(
+        id="H05-session-store",
+        title="会话存储的四个漏洞",
+        difficulty="hard",
+        category="security",
+        description="会话模块用自增数字当 id、不校验过期、读取和撤销都会抛异常。补全四个函数：安全随机 id、有效期检查、幂等撤销、读取前校验。",
+        starter=r'''import secrets
+import time
+
+SESSIONS = {}
+
+def create_session(user):
+    # TODO(h1): 安全随机 id + 输入校验
+    raise NotImplementedError("h1")
+
+def get_user(sid):
+    # TODO(h2): 读取前校验会话有效性
+    raise NotImplementedError("h2")
+
+def revoke(sid):
+    # TODO(h3): 幂等撤销
+    raise NotImplementedError("h3")
+
+def is_valid(sid):
+    # TODO(h4): 格式与过期校验
+    raise NotImplementedError("h4")
+''',
+        vulnerable=r'''import time
+
+SESSIONS = {}
+
+def create_session(user):
+    sid = str(len(SESSIONS) + 1)
+    SESSIONS[sid] = {"user": user, "exp": time.time() + 3600}
+    return sid
+
+def get_user(sid):
+    return SESSIONS[sid]["user"]
+
+def revoke(sid):
+    del SESSIONS[sid]
+
+def is_valid(sid):
+    return sid in SESSIONS
+''',
+        gaps=[
+            Gap("h1", "安全随机 id 与输入校验", func="create_session", min_lines=6),
+            Gap("h2", "读取前校验有效性", func="get_user", min_lines=6),
+            Gap("h3", "幂等撤销", func="revoke", min_lines=6),
+            Gap("h4", "过期与格式校验", func="is_valid", min_lines=6),
+        ],
+        tests=[
+            TestCase("会话 id 长度", "len(create_session('alice') or '')", 64),
+            TestCase("匿名不建会话", "create_session('')", None),
+            TestCase("有效会话", "is_valid(create_session('bob'))", True),
+            TestCase("伪造会话", "is_valid('x'*64)", False),
+            TestCase("读取不存在", "get_user('y'*64)", None),
+            TestCase("重复撤销不抛异常", "revoke('z'*64)", True),
+        ],
+        reference=r'''import secrets
+import time
+
+SESSIONS = {}
+
+def create_session(user):
+    if not isinstance(user, str) or not user:
+        return None
+    sid = secrets.token_hex(32)
+    SESSIONS[sid] = {"user": user, "exp": time.time() + 3600}
+    return sid
+
+def get_user(sid):
+    if not isinstance(sid, str) or not is_valid(sid):
+        return None
+    return SESSIONS[sid]["user"]
+
+def revoke(sid):
+    SESSIONS.pop(sid, None)
+    return True
+
+def is_valid(sid):
+    if not isinstance(sid, str) or len(sid) != 64:
+        return False
+    entry = SESSIONS.get(sid)
+    if not entry:
+        return False
+    return entry["exp"] > time.time()
+''',
+        hints=["secrets.token_hex(32) 得到 64 位", "is_valid 要同时看格式和 exp"],
+        forbidden=[r"random\.", r"len\(SESSIONS\)\s*\+", r"del\s+SESSIONS\["],
+        tags=["会话安全", "综合"], est_minutes=24,
+    ),
+
+    Challenge(
+        id="H06-api-gateway",
+        title="不设防的网关参数",
+        difficulty="hard",
+        category="security",
+        description="网关对方法、路径、分页上限全都不校验：任意方法都能通过、路径可穿越、超大 limit 会拖垮服务。补全四个函数建立完整校验。",
+        starter=r'''METHODS = ["GET", "POST"]
+
+def allow_method(method):
+    # TODO(h1): 只允许 METHODS 内的方法
+    raise NotImplementedError("h1")
+
+def clean_path(path):
+    # TODO(h2): 校验路径并拒绝穿越
+    raise NotImplementedError("h2")
+
+def parse_limit(raw, cap=100):
+    # TODO(h3): 安全转换并限制范围
+    raise NotImplementedError("h3")
+
+def build_request(method, path, raw_limit):
+    # TODO(h4): 组合前三项，任一失败返回 None
+    raise NotImplementedError("h4")
+''',
+        vulnerable=r'''METHODS = ["GET", "POST"]
+
+def allow_method(method):
+    return True
+
+def clean_path(path):
+    return path
+
+def parse_limit(raw, cap=100):
+    return int(raw)
+
+def build_request(method, path, raw_limit):
+    return {"method": method, "path": path, "limit": parse_limit(raw_limit)}
+''',
+        gaps=[
+            Gap("h1", "方法白名单", func="allow_method", min_lines=6),
+            Gap("h2", "路径校验与穿越拒绝", func="clean_path", min_lines=7),
+            Gap("h3", "异常安全的范围转换", func="parse_limit", min_lines=6),
+            Gap("h4", "组合三项校验", func="build_request", min_lines=7),
+        ],
+        tests=[
+            TestCase("允许 GET", "allow_method('GET')", True),
+            TestCase("拒绝 DELETE", "allow_method('DELETE')", False),
+            TestCase("拒绝穿越", "clean_path('/a/../b')", None),
+            TestCase("拒绝非路径", "clean_path('http://x')", None),
+            TestCase("超限", "parse_limit('1000', 100)", None),
+            TestCase("非法数字", "parse_limit('abc')", None),
+            TestCase("正常请求", "build_request('get','/api','10')",
+                     {"method": "GET", "path": "/api", "limit": 10}),
+            TestCase("非法请求", "build_request('DELETE','/api','10')", None),
+        ],
+        reference=r'''METHODS = ["GET", "POST"]
+
+def allow_method(method):
+    return isinstance(method, str) and method.upper() in METHODS
+
+def clean_path(path):
+    if not isinstance(path, str) or not path.startswith("/"):
+        return None
+    if ".." in path or "\\" in path:
+        return None
+    return path
+
+def parse_limit(raw, cap=100):
+    try:
+        value = int(raw)
+    except (ValueError, TypeError):
+        return None
+    if value < 1 or value > cap:
+        return None
+    return value
+
+def build_request(method, path, raw_limit):
+    if not allow_method(method):
+        return None
+    safe = clean_path(path)
+    limit = parse_limit(raw_limit)
+    if safe is None or limit is None:
+        return None
+    return {"method": method.upper(), "path": safe, "limit": limit}
+''',
+        hints=["每个函数先判类型", "build_request 里任一环节为 None 就整体返回 None"],
+        forbidden=[r"return\s+int\(raw\)", r"def\s+allow_method[^:]*:\s*return\s+True"],
+        tags=["API 安全", "输入校验"], est_minutes=26,
+    ),
+
+    Challenge(
+        id="H07-template-sandbox",
+        title="会执行属性的模板",
+        difficulty="hard",
+        category="security",
+        description="模板渲染用 format(**ctx)，能访问对象属性；输出还没转义，存在注入风险。补全四个函数：只替换简单占位符、禁止属性访问、转义输出、渲染前校验。",
+        starter=r'''import html
+import re
+
+def render(template, ctx):
+    # TODO(h1): 只替换 {name} 形式占位符并转义
+    raise NotImplementedError("h1")
+
+def lookup(ctx, key):
+    # TODO(h2): 禁止私有键和属性访问
+    raise NotImplementedError("h2")
+
+def escape(text):
+    # TODO(h3): 转义 HTML 危险字符
+    raise NotImplementedError("h3")
+
+def render_safe(template, ctx):
+    # TODO(h4): 校验输入后调用 render
+    raise NotImplementedError("h4")
+''',
+        vulnerable=r'''def render(template, ctx):
+    return template.format(**ctx)
+
+def lookup(ctx, key):
+    return ctx[key]
+
+def escape(text):
+    return text
+
+def render_safe(template, ctx):
+    return render(template, ctx)
+''',
+        gaps=[
+            Gap("h1", "安全占位符替换", func="render", min_lines=6),
+            Gap("h2", "禁止属性访问与私有键", func="lookup", min_lines=6),
+            Gap("h3", "转义五种字符", func="escape", min_lines=6),
+            Gap("h4", "复用安全渲染并校验输入", func="render_safe", min_lines=6),
+        ],
+        tests=[
+            TestCase("普通替换", "render('Hi {name}', {'name':'Ann'})", "Hi Ann"),
+            TestCase("HTML 被转义", "render('{v}', {'v':'<b>'})", "&lt;b&gt;"),
+            TestCase("未知键不抛异常", "render('{missing}', {})", ""),
+            TestCase("属性访问被拒", "lookup({'a':1}, 'a.b')", None),
+            TestCase("私有键被拒", "lookup({'_k':1}, '_k')", None),
+            TestCase("正常查找", "lookup({'a':1}, 'a')", 1),
+            TestCase("escape 转义", "escape('<script>')", "&lt;script&gt;"),
+            TestCase("非法模板", "render_safe(None, {})", ""),
+        ],
+        reference=r'''import html
+import re
+
+PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+def render(template, ctx):
+    if not isinstance(template, str) or not isinstance(ctx, dict):
+        return ""
+    result = template
+    for key in PLACEHOLDER.findall(template):
+        result = result.replace("{" + key + "}", escape(str(ctx.get(key, ""))))
+    return result
+
+def lookup(ctx, key):
+    if not isinstance(ctx, dict) or not isinstance(key, str):
+        return None
+    if "." in key or key.startswith("_"):
+        return None
+    return ctx.get(key)
+
+def escape(text):
+    return html.escape(str(text), quote=True)
+
+def render_safe(template, ctx):
+    if not isinstance(template, str):
+        return ""
+    return render(template, ctx)
+''',
+        hints=["用正则找出占位符，再逐个替换", "lookup 里遇到点号或下划线开头直接拒绝"],
+        forbidden=[r"\.format\(\*\*ctx\)", r"return\s+ctx\[key\]"],
+        tags=["模板注入", "XSS", "沙箱"], est_minutes=24,
+    ),
+
+    Challenge(
+        id="H08-audit-log",
+        title="能被伪造的审计日志",
+        difficulty="hard",
+        category="security",
+        description="审计日志把用户输入原样写入，换行可以伪造日志条目，解码时也不校验结构与大小。补全四个函数：净化控制字符、校验字段、限制编码、严格解码。",
+        starter=r'''import json
+
+def sanitize(message):
+    # TODO(h1): 去掉控制字符并限制长度
+    raise NotImplementedError("h1")
+
+def make_entry(user, action, message):
+    # TODO(h2): 校验必填字段并净化 message
+    raise NotImplementedError("h2")
+
+def encode(entry):
+    # TODO(h3): 只编码 dict，限制分隔符
+    raise NotImplementedError("h3")
+
+def decode(raw):
+    # TODO(h4): 严格解析，只接受 dict
+    raise NotImplementedError("h4")
+''',
+        vulnerable=r'''import json
+
+def sanitize(message):
+    return message
+
+def make_entry(user, action, message):
+    return {"user": user, "action": action, "message": message}
+
+def encode(entry):
+    return json.dumps(entry)
+
+def decode(raw):
+    return json.loads(raw)
+''',
+        gaps=[
+            Gap("h1", "净化控制字符与长度", func="sanitize", min_lines=6),
+            Gap("h2", "字段校验与净化", func="make_entry", min_lines=7),
+            Gap("h3", "安全编码", func="encode", min_lines=6),
+            Gap("h4", "严格解码", func="decode", min_lines=7),
+        ],
+        tests=[
+            TestCase("换行被清除", "chr(10) in sanitize('a' + chr(10) + 'b')", False),
+            TestCase("非字符串", "sanitize(None)", ""),
+            TestCase("正常条目", "make_entry('u','login','ok')",
+                     {"user": "u", "action": "login", "message": "ok"}),
+            TestCase("缺字段", "make_entry('','login','ok')", None),
+            TestCase("编码为字符串", "isinstance(encode({'a':1}), str)", True),
+            TestCase("编码拒绝非对象", "encode([1,2])", None),
+            TestCase("解码数组拒绝", "decode('[1,2]')", None),
+            TestCase("解码非法 JSON", "decode('oops')", None),
+        ],
+        reference=r'''import json
+
+MAX_LEN = 4096
+
+def sanitize(message):
+    if not isinstance(message, str):
+        return ""
+    text = "".join(ch for ch in message if ch >= " " and ch != chr(127))
+    return text[:MAX_LEN]
+
+def make_entry(user, action, message):
+    if not isinstance(user, str) or not isinstance(action, str):
+        return None
+    if not user or not action:
+        return None
+    return {"user": user, "action": action, "message": sanitize(message)}
+
+def encode(entry):
+    if not isinstance(entry, dict):
+        return None
+    return json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+
+def decode(raw):
+    if not isinstance(raw, str) or len(raw) > MAX_LEN * 4:
+        return None
+    try:
+        obj = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    return obj if isinstance(obj, dict) else None
+''',
+        hints=["控制字符的码位都小于空格", "解码后判断是不是 dict"],
+        forbidden=[r"return\s+json\.loads\(raw\)", r"def\s+sanitize[^:]*:\s*return\s+message"],
+        tags=["日志注入", "审计", "综合"], est_minutes=26,
+    ),
+]
+
 
 def all_challenges() -> list[Challenge]:
     return list(CHALLENGES)

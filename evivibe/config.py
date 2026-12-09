@@ -28,6 +28,26 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "evidence_binding": "soft",   # soft = down-weight unbound, strict = discard
     "unbound_confidence_factor": 0.25,
 
+    # --- post-evaluation optimisation (human-PR comparison study) ------------
+    # S1: patch/PR review scope. A character budget, not a hard 2-file cap.
+    "review_scope": {
+        "max_files": 8,
+        "char_budget": 24000,
+        "degrade_pad": 15,
+        "rank_by": "changed_lines",
+    },
+    # S2: a finding carrying a verbatim quote must match its cited evidence.
+    "evidence_snippet": {"require": True, "max_lines": 3},
+    # S4: confidence calibration. ``scope`` is deliberately limited: the
+    # shipped table was fitted on PR localisation findings, not on the
+    # holistic work-scoring reviewers. Domain transfer needs its own study.
+    "calibration": {
+        "enabled": True,
+        "scope": "pr_review",     # pr_review | work | all
+        "table": "data/confidence_calibration.json",
+        "auto_accept_threshold": 0.80,
+    },
+
     # --- aggregation -------------------------------------------------------
     "aggregation": {
         # blend factor between penalty-derived score and reviewer prior score

@@ -84,6 +84,17 @@ class Finding:
     reviewer: str = "unknown"
     id: str = field(default_factory=lambda: _uid("fd"))
 
+    # --- post-evaluation optimisation fields (optional, default-safe) ------
+    # S2: verbatim source quote that must match the cited evidence payload.
+    evidence_snippet: str = ""
+    # S3: a defect may span several lines; ``anchor`` names the symbol.
+    line_start: int = 0
+    line_end: int = 0
+    anchor: str = ""
+    # S4: keep the uncalibrated value for auditability.
+    confidence_raw: float = 0.0
+    calibrated_confidence: float = 0.0
+
     def __post_init__(self) -> None:
         if self.dimension not in DIMENSIONS:
             raise ValueError(f"unknown dimension: {self.dimension!r}")
