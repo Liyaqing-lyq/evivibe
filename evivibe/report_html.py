@@ -18,6 +18,7 @@ import math
 from typing import Dict, List, Optional, Sequence
 
 from .schema import EvaluationReport
+from .client_notes import build_notes, render_addendum_html
 
 _DIM_LABELS = {
     "functionality": "功能完备",
@@ -45,11 +46,19 @@ _SEV_STYLE = {
 
 
 def render_html(report: EvaluationReport,
-                disputes: Optional[Sequence] = None) -> str:
+                disputes: Optional[Sequence] = None,
+                client_notes: bool = True,
+                background: str = "",
+                scope_note: str = "") -> str:
     """Render an EvaluationReport to a standalone HTML string.
 
     ``disputes`` are user challenges joined at presentation time; the report
     itself remains a deterministic snapshot of the evaluation.
+
+    ``client_notes`` appends a plain-language reading aid for non-technical
+    reviewers.  It is strictly additive: it is rendered *after* the original
+    report and never edits a score, a finding or a conclusion.  Pass
+    ``client_notes=False`` to obtain byte-identical legacy output.
     """
     # dimension_scores: Dict[str, DimensionScore] -> flat Dict[str, float]
     dims = {k: v.score for k, v in report.dimension_scores.items()}
@@ -59,6 +68,9 @@ def render_html(report: EvaluationReport,
     findings = _findings_html(report, by_finding)
     contest_section = _contest_section(disputes)
     evidence = _evidence_html(report)
+    addendum = (render_addendum_html(
+        build_notes(report, background=background, scope_note=scope_note))
+        if client_notes else "")
 
     score_color = "#1d8a5e" if report.status == "accepted" else "#d2443b"
     status_label = {"accepted": "通过评测", "gated": "被硬门槛拦截",
@@ -83,6 +95,7 @@ def render_html(report: EvaluationReport,
         evidence=evidence,
         evidence_count=len(report.evidence),
         reviewers=_reviewers_html(report),
+        client_addendum=addendum,
     )
 
 
@@ -379,13 +392,23 @@ footer{{margin-top:40px;padding-top:18px;border-top:1px solid var(--bd);color:va
 
 <footer>由 EviVibe 生成 — 面向 Vibe Coding 作品的证据绑定评测框架 ·
 本报告完全离线，不加载任何外部资源</footer>
-</div></body></html>"""
+{client_addendum}</div></body></html>"""
 
 
 def write_html(report: EvaluationReport, path: str,
-               disputes: Optional[Sequence] = None) -> str:
+               disputes: Optional[Sequence] = None,
+               client_notes: bool = True,
+               background: str = "",
+               scope_note: str = "",
+               work_dir: str = "") -> str:
     """Render and write the HTML report, returning the path."""
-    html_str = render_html(report, disputes)
+    if not background and work_dir:
+        from .client_notes import background_from_work
+        background = background_from_work(work_dir)
+    html_str = render_html(report, disputes,
+                           client_notes=client_notes,
+                           background=background,
+                           scope_note=scope_note)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(html_str)
     return path

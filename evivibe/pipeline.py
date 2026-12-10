@@ -99,15 +99,19 @@ def evaluate_and_write(
     """Evaluate one work and write report.json + report.md + report.html
     into out_dir. Returns (report, json_path, md_path, html_path)."""
     from .report_html import write_html
+    from .client_notes import (background_from_work, build_notes,
+                                render_addendum_md)
     report = evaluate_work(work_dir, tasks_path, cfg, base_url)
     os.makedirs(out_dir, exist_ok=True)
     json_path = os.path.join(out_dir, f"{report.work_id}.json")
     md_path = os.path.join(out_dir, f"{report.work_id}.md")
     html_path = os.path.join(out_dir, f"{report.work_id}.html")
     report.save(json_path)
+    bg = background_from_work(work_dir)
     with open(md_path, "w", encoding="utf-8") as fh:
         fh.write(render_markdown(report))
-    write_html(report, html_path)
+        fh.write(render_addendum_md(build_notes(report, background=bg)))
+    write_html(report, html_path, work_dir=work_dir)
     return report, json_path, md_path, html_path
 
 
