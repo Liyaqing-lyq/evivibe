@@ -221,10 +221,14 @@ def _refresh_report_with_disputes(work_id: str) -> None:
         with open(json_path, encoding="utf-8") as fh:
             report = EvaluationReport.from_dict(json.load(fh))
         store = contest.ContestStore(contest.default_path(_STATE["base"]))
-        work_dir = os.path.join(_STATE["base"], "works", work_id)
+        work_dir = ""
+        for root in ("works", os.path.join("data", "works")):
+            candidate = os.path.join(_STATE["base"], root, work_id)
+            if os.path.isdir(candidate):
+                work_dir = candidate
+                break
         write_html(report, os.path.join(_STATE["out_dir"], f"{work_id}.html"),
-                   store.by_work(work_id),
-                   work_dir=work_dir if os.path.isdir(work_dir) else "")
+                   store.by_work(work_id), work_dir=work_dir)
     except (OSError, ValueError, KeyError):
         return
 
