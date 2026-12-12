@@ -1541,13 +1541,46 @@ _PAGE = r"""<!DOCTYPE html>
   .act-row .pri { font-size: 10px; padding: 2px 8px; border-radius: 980px;
     background: var(--brand-soft); color: var(--brand); flex: 0 0 auto; }
   .act-row .tx { color: var(--muted); line-height: 1.7; }
+  /* --- the movable IP speaks through its own dialogue bubble --- */
+  #ip-say { position: absolute; right: -8px; bottom: calc(100% + 14px);
+    width: 306px; max-width: calc(100vw - 24px); display: none;
+    padding: 15px 16px 13px; border: 1px solid rgba(96,178,255,.26);
+    border-radius: 16px 16px 5px 16px;
+    background: var(--surface); box-shadow: var(--shadow-hover), var(--glow);
+    cursor: default; user-select: text; -webkit-user-select: text; touch-action: auto; }
+  #ip-say.open { display: block; animation: sayIn 260ms var(--spring) both; }
+  @keyframes sayIn { from { opacity: 0; transform: translateY(8px) scale(.98) }
+                      to { opacity: 1; transform: none } }
+  #ip-say::after { content: ''; position: absolute; right: 100px; bottom: -7px;
+    width: 12px; height: 12px; background: var(--surface);
+    border-right: 1px solid rgba(96,178,255,.26);
+    border-bottom: 1px solid rgba(96,178,255,.26);
+    transform: rotate(45deg); }
+  #ip-say-scroll { max-height: min(52vh, 430px); overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+  .ip-say-close { position: absolute; top: 8px; right: 9px; width: 22px; height: 22px;
+    display: grid; place-items: center; border: 0; border-radius: 7px;
+    background: transparent; color: var(--faint); font-size: 15px; cursor: pointer; }
+  .ip-say-close:hover { background: var(--brand-soft); color: var(--brand); }
+  #ip-say .ip-chat { gap: 13px; }
+  #ip-say .ip-msg { gap: 0; }
+  #ip-say .ip-msg .face, #ip-say .ip-bubble::before { display: none; }
+  #ip-say .ip-bubble { padding: 0; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none; }
+  #ip-say .ip-bubble .who { padding-right: 22px; }
+  #ip-say .ip-msg + .ip-msg { border-top: 1px solid var(--line-soft); padding-top: 13px; }
+  #ip-say .wait-card { padding: 0; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none; }
+  #ip-say .ip-actions { margin-top: 11px; gap: 6px; }
+  #ip-say .ip-chip { padding: 6px 10px; font-size: 11px; }
+
   /* --- detached IP subject + its function rail: one natural draggable group --- */
   #ip-float { position: fixed; left: auto; right: 34px; top: auto; bottom: 30px;
     width: 196px; z-index: 80; cursor: grab;
     touch-action: none; user-select: none; -webkit-user-select: none; }
   #ip-float.dragging { cursor: grabbing; }
   .ip-mascot { display: block; width: 126px; height: 126px; margin: 0 auto 8px;
-    object-fit: contain; pointer-events: none;
+    object-fit: contain; cursor: pointer;
     filter: drop-shadow(0 8px 22px rgba(23,110,220,.42)); }
   #ip-float .sb-nav { display: flex; flex-direction: column; gap: 2px; }
   #ip-float .nav-item { padding: 7px 10px; font-size: 11.5px; border-radius: 9px;
@@ -1563,12 +1596,19 @@ _PAGE = r"""<!DOCTYPE html>
     .fb-cols { grid-template-columns: 1fr; }
     #ip-float { width: 168px; right: 14px; bottom: 14px; }
     .ip-mascot { width: 96px; height: 96px; }
+    #ip-say { width: 272px; }
+    #ip-say::after { right: 86px; }
   }
 </style>
 </head>
 <body>
 <div id="ip-float" aria-label="Vibe · 功能入口">
-  <img class="ip-mascot" src="/assets/ip-mascot.png" alt="" draggable="false">
+  <div class="ip-say" id="ip-say">
+    <button class="ip-say-close" title="收起对话框" onclick="dismissSay();return false">×</button>
+    <div id="ip-say-scroll"><section class="ip-chat" id="ip-chat"></section></div>
+  </div>
+  <img class="ip-mascot" src="/assets/ip-mascot.png" alt="" draggable="false"
+       title="点我说话 / 拖动我换个位置">
   <nav class="sb-nav" id="sb-nav">
     <button class="nav-item active" data-nav="eval" onclick="goto('eval')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
@@ -1666,7 +1706,6 @@ _PAGE = r"""<!DOCTYPE html>
     <div class="hint">选择作品后显示评测结果。</div>
   </div>
 
-  <section class="ip-chat" id="ip-chat" style="margin-top:34px"></section>
 </div>
 
 <div id="view-practice" class="view">
@@ -1858,11 +1897,23 @@ function initIPDrag() {
   if (!el) return;
   const KEY = 'evivibe-ip-pos';
   let sx = 0, sy = 0, ox = 0, oy = 0, dragging = false;
+  let moved = false, startTarget = null;
   const rect = () => el.getBoundingClientRect();
+  window.__ipClamp = () => setPos(rect().left, rect().top);
   const setPos = (x, y) => {
     const r = rect();
-    const nx = Math.max(0, Math.min(window.innerWidth - r.width, x));
-    const ny = Math.max(0, Math.min(window.innerHeight - r.height, y));
+    // The dialogue bubble sits above/left of the mascot; keep it on screen too.
+    const say = document.getElementById('ip-say');
+    let minX = 0, minY = 0;
+    if (say && say.classList.contains('open')) {
+      const s = say.getBoundingClientRect();
+      minX = Math.max(0, s.width - r.width);
+      minY = Math.max(0, s.height + 22);
+    }
+    const maxX = Math.max(minX, window.innerWidth - r.width);
+    const maxY = Math.max(minY, window.innerHeight - r.height);
+    const nx = Math.min(maxX, Math.max(minX, x));
+    const ny = Math.min(maxY, Math.max(minY, y));
     el.style.left = nx + 'px'; el.style.top = ny + 'px';
     el.style.right = 'auto'; el.style.bottom = 'auto';
     return {x: nx, y: ny};
@@ -1879,9 +1930,9 @@ function initIPDrag() {
     if (e.button !== 0) return;
     // Let the rail buttons receive their click; dragging from a button would
     // capture the pointer and suppress the synthetic click event.
-    if (e.target.closest('.nav-item, button, a, input, textarea')) return;
+    if (e.target.closest('.nav-item, button, a, input, textarea, select, label, .ip-say')) return;
     const r = rect();
-    dragging = true;
+    dragging = true; moved = false; startTarget = e.target;
     sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
     setPos(ox, oy);
     el.classList.add('dragging');
@@ -1890,12 +1941,17 @@ function initIPDrag() {
   });
   el.addEventListener('pointermove', e => {
     if (!dragging) return;
+    if (Math.abs(e.clientX - sx) > 3 || Math.abs(e.clientY - sy) > 3) moved = true;
     setPos(ox + e.clientX - sx, oy + e.clientY - sy);
   });
   const end = e => {
     if (!dragging) return;
     dragging = false;
     el.classList.remove('dragging');
+    // A stationary press on the mascot makes it speak; a real drag just moves it.
+    if (!moved && startTarget && startTarget.closest &&
+        startTarget.closest('.ip-mascot')) toggleSay();
+    startTarget = null;
     try {
       localStorage.setItem(KEY, JSON.stringify({
         x: parseFloat(el.style.left), y: parseFloat(el.style.top)}));
@@ -1930,6 +1986,56 @@ function ipActions(items) {
     '<a class="ip-chip ' + (a.cls || '') + '" href="' + a.href + '"' +
     (a.blank ? ' target="_blank" rel="noopener"' : '') +
     (a.onclick ? ' onclick="' + a.onclick + '"' : '') + '>' + a.text + '</a>').join('') + '</div>';
+}
+
+function ipGreeting() {
+  return ipMsg({tag:'评测向导在线',
+    body:'<div class="say">我是 Vibe。选一个作品点「评测」，我会先给出原始评分，' +
+      '再把每一条审计意见翻译成看得懂的话，附上可以点开的源码修改建议。</div>' +
+      '<div class="sub">点我可以收起、再点开；拖动我换个位置。</div>' +
+      ipActions([{text:'查看源码对照', href:'javascript:void(0)',
+                   onclick:"goto('compare');return false"},
+                 {text:'要不要练练题', href:'javascript:void(0)',
+                  onclick:"goto('practice');return false", cls:'primary'},
+                 {text:'意见写错了？去反馈', href:'javascript:void(0)',
+                  onclick:"goto('feedback');return false", cls:'ghost'}])});
+}
+
+// The dialogue is a bubble emitted by the movable mascot, never a static
+// section of the page. Any new message makes the IP speak again.
+function initIPSay() {
+  const say = document.getElementById('ip-say');
+  const chat = document.getElementById('ip-chat');
+  if (!say || !chat) return;
+  const sync = () => {
+    const has = chat.innerHTML.trim().length > 0;
+    say.classList.toggle('open', has);
+    if (!has) return;
+    say.dataset.dismissed = '';
+    const sc = document.getElementById('ip-say-scroll');
+    if (sc) sc.scrollTop = 0;
+    if (window.__ipClamp) window.__ipClamp();
+  };
+  try {
+    new MutationObserver(sync).observe(chat, {childList: true, subtree: false});
+  } catch (e) { sync(); }
+}
+function dismissSay() {
+  const say = document.getElementById('ip-say');
+  if (!say) return;
+  say.classList.remove('open');
+  say.dataset.dismissed = '1';
+  if (window.__ipClamp) window.__ipClamp();
+}
+function toggleSay() {
+  const say = document.getElementById('ip-say');
+  const chat = document.getElementById('ip-chat');
+  if (!say || !chat) return;
+  if (say.classList.contains('open')) { dismissSay(); return; }
+  if (!chat.innerHTML.trim()) { chat.innerHTML = ipGreeting(); return; }
+  say.dataset.dismissed = '';
+  say.classList.add('open');
+  if (window.__ipClamp) window.__ipClamp();
 }
 
 function goto(name) {
@@ -3071,20 +3177,13 @@ function bindEditor() {
 // ---------- boot ----------
 initTheme();
 initIPDrag();
+initIPSay();
 bindEditor();
 loadWorks();
 bindHumanPR();
 loadHumanPR();
 moveTabIndicator();
-document.getElementById('ip-chat').innerHTML = ipMsg({tag:'评测向导在线',
-  body:'<div class="say">我是 Vibe。选一个作品点「评测」，我会先给出原始评分，' +
-    '再把每一条审计意见翻译成看得懂的话，附上可以点开的源码修改建议。</div>' +
-    ipActions([{text:'查看源码对照', href:'javascript:void(0)',
-                onclick:"goto('compare');return false"},
-               {text:'要不要练练题', href:'javascript:void(0)',
-                onclick:"goto('practice');return false", cls:'primary'},
-               {text:'意见写错了？去反馈', href:'javascript:void(0)',
-                onclick:"goto('feedback');return false", cls:'ghost'}])});
+document.getElementById('ip-chat').innerHTML = ipGreeting();
 window.addEventListener('resize', () => { moveTabIndicator(); moveFilterIndicator(); });
 window.addEventListener('load', () => { moveTabIndicator(); moveFilterIndicator(); });
 
