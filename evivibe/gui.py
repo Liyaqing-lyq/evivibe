@@ -2196,7 +2196,7 @@ function ipGreeting() {
       '<div class="sub">点我可以收起、再点开；拖动我换个位置。</div>' +
       ipActions([{text:'看看改前 / 改后', href:'javascript:void(0)',
                    onclick:"goto('compare');return false"},
-                 {text:'去练习场改两行', href:'javascript:void(0)',
+                 {text:'去练习场', href:'javascript:void(0)',
                   onclick:"goto('practice');return false", cls:'primary'},
                  {text:'觉得评错了？', href:'javascript:void(0)',
                   onclick:"goto('feedback');return false", cls:'ghost'}])});
