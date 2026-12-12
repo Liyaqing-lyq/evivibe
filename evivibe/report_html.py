@@ -73,9 +73,11 @@ def render_html(report: EvaluationReport,
         if client_notes else "")
 
     score_color = "#1d8a5e" if report.status == "accepted" else "#d2443b"
-    status_label = {"accepted": "通过评测", "gated": "被硬门槛拦截",
+    status_label = {"accepted": "通过评测", "flagged": "有需优先处理的风险",
+                    "gated": "旧版一票否决报告",
                     "error": "评测异常"}.get(report.status, report.status)
-    status_color = {"accepted": "#1d8a5e", "gated": "#d2443b",
+    status_color = {"accepted": "#1d8a5e", "flagged": "#b07a12",
+                    "gated": "#d2443b",
                     "error": "#9a6b12"}.get(report.status, "#6e6e73")
 
     return _TEMPLATE.format(
@@ -195,7 +197,7 @@ def _validity_html(report) -> str:
         f'（{len(measured)}/8 个维度有证据，'
         f'其中 {detail.get("behavioural_coverage", 0) * 100:.0f}% 的权重来自真实运行/交互证据）</div>',
         f'<div class="vrow"><b>实测维度分</b> {obs:.1f} · '
-        f'<b>归零前原始分</b> {raw:.1f} · '
+        f'<b>未收缩原始加权分</b> {raw:.1f} · '
         f'<b>本次总分口径</b> {html.escape(str(fmt))}</div>',
     ]
     if uncovered:
@@ -204,10 +206,10 @@ def _validity_html(report) -> str:
                      + f'：按 {prior} 分保守假设计入，不按「默认优秀」给分。</div>')
     for e in (getattr(report, "gate_explanation", []) or []):
         lines.append(
-            f'<div class="vexp"><b>为什么归零 · {html.escape(str(e.get("label", "")))}</b>'
-            f'<div>没通过的是：{html.escape(str(e.get("what", "")))}</div>'
+            f'<div class="vexp"><b>风险说明 · {html.escape(str(e.get("label", "")))}</b>'
+            f'<div>需要关注的是：{html.escape(str(e.get("what", "")))}</div>'
             f'<div>{html.escape(str(e.get("why_zero", "")))}'
-            f' 归零前原始分为 {html.escape(str(e.get("raw_score", "")))} 分。</div>'
+            f' 未收缩原始加权分为 {html.escape(str(e.get("raw_score", "")))} 分。</div>'
             f'<div>怎么改：{html.escape(str(e.get("fix", "")))}</div></div>')
     return '<div class="validity">' + "".join(lines) + "</div>"
 
@@ -219,7 +221,7 @@ def _gates_html(report: EvaluationReport) -> str:
         if g.passed:
             cls, txt = "gate pass", "✓ 通过"
         else:
-            cls, txt = "gate fail", "✗ 拦截"
+            cls, txt = "gate fail", "✗ 需关注"
         reason = html.escape(g.reason) if g.reason else ""
         cells.append(f'<div class="{cls}"><div class="gl">{label}</div>'
                      f'<div class="gs">{txt}</div>'
@@ -432,7 +434,7 @@ footer{{margin-top:40px;padding-top:18px;border-top:1px solid var(--bd);color:va
 </div>
 
 {validity}
-<h2>硬门槛（任一不过则总分归零）</h2>
+<h2>风险检查项（不再决定总分）</h2>
 <div class="gates">{gates}</div>
 
 <h2>缺陷清单 · {findings_count} 项</h2>

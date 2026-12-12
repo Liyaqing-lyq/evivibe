@@ -300,8 +300,9 @@ def _gate_explanations(gates: List[GateResult],
             "label": labels.get(g.name, g.name),
             "reason": g.reason,
             "what": what,
-            "why_zero": ("按两阶段协议，任一硬门槛未通过时总分直接归零，"
-                         "避免用其他维度的高分把阻断性问题平均掉。"),
+            "why_zero": ("这类问题已经在对应维度扣分中体现，不再额外把总分归零；"
+                         "报告把它标为「需优先处理的风险」，分数照常给出，"
+                         "避免同一个问题被惩罚两次。"),
             "raw_score": f"{raw_score:.1f}",
             "fix": fix,
         })
@@ -374,8 +375,13 @@ def aggregate(
         "unknown_dimension_prior", 70.0))
     shrunk = coverage * observed + (1 - coverage) * unknown_prior
 
+    # Gates are risk flags, not a score override.  A critical finding already
+    # lowers its own dimension; zeroing the total on top of that punishes the
+    # same evidence twice and makes unrelated works collapse to an opaque 0.
+    # The two-stage protocol is retained as: evidence-bound scoring first,
+    # then an explicit, evidence-linked risk annotation on top.
     gate_passed = all(g.passed for g in gates) if gates else True
-    status = "accepted" if gate_passed else "gated"
+    status = "accepted" if gate_passed else "flagged"
 
     all_findings = [f for r in reviews for f in r.findings]
     prefixes = cfg.get("builtin_sample_prefixes", ["demo-"])
@@ -391,7 +397,7 @@ def aggregate(
         work_id=work_id,
         gates=gates,
         dimension_scores=dim_scores,
-        weighted_score=shrunk if gate_passed else 0.0,
+        weighted_score=shrunk,
         status=status,
         findings=all_findings,
         evidence=evidence,

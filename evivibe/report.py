@@ -28,16 +28,20 @@ def render_markdown(report: EvaluationReport) -> str:
 
     # ---- verdict ----------------------------------------------------------
     if report.status == "gated":
-        lines.append("> **Verdict: GATED (hard threshold failed)** — no "
-                     "weighted score is issued. Fix the gate failures below "
-                     "before soft scoring applies.")
+        lines.append("> **Verdict: GATED (legacy report)** — this report was "
+                     "produced by the old one-vote-zeroing rule; re-evaluate "
+                     "to get a score under the current rules.")
+    elif report.status == "flagged":
+        lines.append(f"> **Verdict: ACCEPTED WITH RISK FLAGS — weighted score "
+                     f"`{report.weighted_score:.1f} / 100`** — risk items "
+                     "below need attention but no longer zero the score.")
     else:
         lines.append(f"> **Verdict: ACCEPTED — weighted score "
                      f"`{report.weighted_score:.1f} / 100`**")
     lines.append("")
 
     # ---- gates ------------------------------------------------------------
-    lines.append("## 1. Hard gates")
+    lines.append("## 1. Risk checks (no longer override the total score)")
     lines.append("")
     lines.append("| Gate | Result | Detail |")
     lines.append("|------|--------|--------|")
@@ -70,12 +74,12 @@ def render_markdown(report: EvaluationReport) -> str:
             shown = ds.score
         lines.append(f"| {DIMENSION_LABELS.get(dim, dim)} | {shown} "
                      f"| {ds.confidence:.2f} | {ds.finding_count} |")
-    if report.status == "accepted":
+    if report.status in ("accepted", "flagged"):
         lines.append(f"| **Weighted total** | **{report.weighted_score:.1f}** | | |")
     lines.append("")
     if report.status == "gated":
-        lines.append("*Scores shown for informational purposes only — the work "
-                     "is rejected by a hard gate.*")
+        lines.append("*Legacy zeroing report: re-evaluate for a score under "
+                     "the current (no-zeroing) rules.*")
         lines.append("")
 
     # ---- findings -----------------------------------------------------------
@@ -131,7 +135,7 @@ def _ts(epoch: float) -> str:
 
 def comparison_table(results: List[Dict]) -> str:
     """Markdown summary table across works (for `evivibe batch`)."""
-    lines = ["| Work | Status | Weighted score | Gated by |",
+    lines = ["| Work | Status | Weighted score | Risk checks |",
              "|------|--------|----------------|----------|"]
     for r in results:
         gated = ", ".join(g["name"] for g in r.get("gates", [])

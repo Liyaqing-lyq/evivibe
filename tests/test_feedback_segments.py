@@ -65,7 +65,7 @@ def test_gate_segment_uses_chinese_explanation(isolated):
     assert s["finding_id"] == "gate:core_tasks"
     assert "核心操作是否都能完成" in s["title"]
     assert "T2-edit" in s["evidence"]
-    assert "复核这道门槛" in s["expected"]
+    assert "复核这条风险标注" in s["expected"]
 
 
 def test_report_segment_exposes_coverage_and_raw_score(isolated):

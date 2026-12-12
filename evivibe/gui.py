@@ -420,9 +420,9 @@ def _feedback_segments() -> dict:
                 "title": "整体结论与评分口径",
                 "label": "整体结论与评分口径",
                 "severity": "", "dimension": "",
-                "hint": "总分 %.1f · 证据覆盖率 %d%% · 归零前 %.1f" % (
+                "hint": "总分 %.1f · 证据覆盖率 %d%% · 未收缩原始分 %.1f" % (
                     rep.weighted_score, coverage, rep.raw_weighted_score),
-                "evidence": "证据覆盖率 %d%% · 归零前原始分 %.1f" % (
+                "evidence": "证据覆盖率 %d%% · 未收缩原始加权分 %.1f" % (
                     coverage, rep.raw_weighted_score),
                 "expected": "复核整体评分口径与证据覆盖率",
             })
@@ -440,13 +440,13 @@ def _feedback_segments() -> dict:
                     "id": wid + "|gate|" + g.name,
                     "work_id": wid, "kind": "gate",
                     "finding_id": "gate:" + g.name,
-                    "title": "硬门槛拦截：" + gname,
-                    "label": "硬门槛拦截：" + gname,
+                    "title": "风险检查项：" + gname,
+                    "label": "风险检查项：" + gname,
                     "severity": "", "dimension": "",
                     "hint": why[:120],
                     "evidence": ("；".join(g.evidence_ids) if g.evidence_ids
                                  else str(explanation.get("what") or g.reason)[:120]),
-                    "expected": "复核这道门槛是否应该拦截",
+                    "expected": "复核这条风险标注是否成立",
                 })
             for f in rep.findings:
                 loc = ", ".join(f.evidence_ids)
@@ -2976,10 +2976,11 @@ function showResult(r) {
   const res = document.getElementById('result');
   const status = r.status === 'accepted' ? 'ok' : 'gated';
   const label = r.status === 'accepted' ? '通过评测' :
-    (r.status === 'gated' ? '被硬门槛拦截' : r.status);
+    (r.status === 'flagged' ? '有需优先处理的风险' :
+     (r.status === 'gated' ? '旧版一票否决报告' : r.status));
   let gates = r.gates.map(g =>
     '<span class="gate ' + (g.passed ? 'pass' : 'fail') + '">' +
-    g.name + (g.passed ? ' 通过' : ' 拦截') + '</span>').join('');
+    g.name + (g.passed ? ' 通过' : ' 需关注') + '</span>').join('');
   let dims = Object.entries(r.dimension_scores).map(([k, v]) =>
     '<span class="dim">' + k + ' <b>' + v + '</b></span>').join('');
   const disputes = {};

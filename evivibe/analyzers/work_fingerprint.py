@@ -29,8 +29,9 @@ from typing import Dict, List, Tuple
 
 from ..schema import Evidence, Finding
 
-_SKIP = {".git", "node_modules", "venv", ".venv", "__pycache__",
-         "dist", "build", ".next", "vendor", "assets", "public"}
+from . import scope
+
+_SKIP = scope.SKIP_DIRS | {"assets", "public"}
 _MAX_FILES = 400
 _MAX_BYTES = 300_000
 _ENTRY_HINTS = ("app.py", "main.py", "server.py", "index.js", "main.js",

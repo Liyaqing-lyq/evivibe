@@ -110,20 +110,21 @@ def audit_reports(report_dir: str) -> Dict[str, Any]:
     submitted = [d for d in reports
                  if d.get("sample_kind") != "builtin" and not _is_legacy(d)]
     legacy = [d for d in reports if _is_legacy(d)]
-    # A gated 0 would distort the "did the evaluator favour its own demo"
-    # comparison, so compare accepted built-ins only.
-    b_ok = [d for d in builtin if d.get("status") == "accepted"]
-    s_ok = [d for d in submitted if d.get("status") == "accepted"]
+    # Legacy zeroed reports would distort the "did the evaluator favour its
+    # own demo" comparison; compare accepted built-ins only.
+    b_ok = [d for d in builtin if d.get("status") in ("accepted", "flagged")]
+    s_ok = [d for d in submitted if d.get("status") in ("accepted", "flagged")]
     b_scores = [float(d.get("weighted_score", 0)) for d in b_ok]
     s_scores = [float(d.get("weighted_score", 0)) for d in s_ok]
 
     gated = []
     for d in reports:
-        if d.get("status") != "gated":
+        if d.get("status") not in ("gated", "flagged"):
             continue
         failed = [g for g in d.get("gates", []) if not g.get("passed")]
         gated.append({
             "work": d.get("work_id", "?"),
+            "status": d.get("status"),
             "raw_score": d.get("raw_weighted_score", d.get("weighted_score", 0)),
             "observed_score": d.get("observed_score", 0),
             "failed_gates": [
@@ -165,8 +166,8 @@ def audit_reports(report_dir: str) -> Dict[str, Any]:
         "避免把没测过的维度默认为优秀。" % (avg_cov * 100))
     if gated:
         verdict.append(
-            "有 %d 份报告被硬门槛归零；归零前原始分与逐条中文原因已保留在报告中，"
-            "0 分不再是一个没有解释的黑箱。" % len(gated))
+            "有 %d 份报告带风险标注（新版不再归零）；原始加权分与逐条中文原因"
+            "已保留在报告中，风险项可逐条复核。" % len(gated))
 
     return {
         "n_reports": len(reports),

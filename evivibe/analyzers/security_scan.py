@@ -15,6 +15,7 @@ import re
 from typing import Dict, List, Tuple
 
 from ..schema import Evidence, Finding
+from . import scope
 
 SCAN_EXT = {".py", ".js", ".jsx", ".ts", ".tsx", ".html", ".vue", ".env",
             ".json", ".yml", ".yaml", ".toml", ".cfg"}
@@ -96,8 +97,7 @@ def scan_security(work_path: str,
 
     hits: List[Dict] = []
     for root, dirs, files in os.walk(work_path):
-        dirs[:] = [d for d in dirs if d not in
-                   {".git", "node_modules", "venv", ".venv", "__pycache__"}]
+        dirs[:] = scope.prune(dirs)
         for name in sorted(files):
             ext = os.path.splitext(name)[1].lower()
             if ext not in SCAN_EXT:

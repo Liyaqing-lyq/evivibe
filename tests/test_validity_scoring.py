@@ -68,8 +68,8 @@ def test_gate_explanation_is_readable_and_keeps_raw_score():
     gates = [GateResult("core_tasks", False,
                        "core task success rate 0.75 < 1.00; failed: T2-edit")]
     report = aggregate.aggregate("w", [], [], [task], gates, cfg)
-    assert report.status == "gated"
-    assert report.weighted_score == 0.0
+    assert report.status == "flagged"
+    assert report.weighted_score > 0  # no zeroing: risk is a flag, not a veto
     assert report.raw_weighted_score > 0
     exps = report.gate_explanation
     assert exps and exps[0]["label"] == "核心操作是否都能完成"

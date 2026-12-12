@@ -16,10 +16,10 @@ import os
 from typing import Dict, List, Tuple
 
 from ..schema import Evidence, Finding
+from . import scope
 
 _SOURCE_EXT = {".py"}
-_SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__",
-              "build", "dist", "migrations"}
+_SKIP_DIRS = scope.SKIP_DIRS
 
 
 def _source_files(work_path: str) -> List[str]:

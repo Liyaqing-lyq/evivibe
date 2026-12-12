@@ -18,6 +18,8 @@ import ast
 import os
 from typing import Dict, List, Tuple
 
+from . import scope
+
 from ..schema import Evidence, Finding
 
 CODE_EXT = {".py", ".js", ".jsx", ".ts", ".tsx", ".html", ".css", ".vue"}
@@ -161,9 +163,7 @@ def analyze_code(work_path: str, cfg: Dict | None = None) -> Tuple[List[Evidence
 def _source_files(work_path: str) -> List[str]:
     out = []
     for root, dirs, files in os.walk(work_path):
-        dirs[:] = [d for d in dirs if d not in
-                   {".git", "node_modules", "venv", ".venv", "__pycache__",
-                    "dist", "build"}]
+        dirs[:] = scope.prune(dirs)
         for name in files:
             if os.path.splitext(name)[1].lower() in CODE_EXT:
                 out.append(os.path.join(root, name))
@@ -220,8 +220,7 @@ def _hygiene(work_path: str, src_files: List[str]) -> Dict[str, bool]:
     names = {os.path.relpath(p, work_path).lower() for p in src_files}
     all_names = set()
     for root, dirs, files in os.walk(work_path):
-        dirs[:] = [d for d in dirs if d not in
-                   {".git", "node_modules", "venv", ".venv", "__pycache__"}]
+        dirs[:] = scope.prune(dirs)
         for f in files:
             all_names.add(os.path.relpath(os.path.join(root, f),
                                           work_path).lower())

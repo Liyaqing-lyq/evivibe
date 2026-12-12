@@ -214,7 +214,7 @@ class EvaluationReport:
     gates: List[GateResult] = field(default_factory=list)
     dimension_scores: Dict[str, DimensionScore] = field(default_factory=dict)
     weighted_score: float = 0.0
-    status: str = "pending"       # accepted | gated
+    status: str = "pending"       # accepted | flagged | gated (legacy) | error
     findings: List[Finding] = field(default_factory=list)
     evidence: List[Evidence] = field(default_factory=list)
     task_results: List[TaskResult] = field(default_factory=list)
@@ -223,7 +223,7 @@ class EvaluationReport:
     created_at: float = field(default_factory=time.time)
 
     # --- auditability additions (default-safe for old report JSON) ---------
-    raw_weighted_score: float = 0.0   # score before any gate zeroing
+    raw_weighted_score: float = 0.0   # weighted score before coverage shrinkage
     observed_score: float = 0.0        # weighted over measured dimensions only
     coverage: float = 0.0              # weight share of measured dimensions
     coverage_detail: Dict[str, Any] = field(default_factory=dict)

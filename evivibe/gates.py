@@ -1,9 +1,10 @@
-"""Hard gates: pass/fail conditions evaluated before any soft scoring.
+"""Risk checks evaluated alongside the evidence-bound soft scoring.
 
-A work that fails any gate is marked ``gated`` and receives no weighted total
--- per the two-stage protocol (hard threshold -> multi-dimensional scoring ->
-evidence-linked explanation), a broken work must not be averaged away by a
-high soft score.
+A failed check marks the report ``flagged`` (risk annotation) but does NOT
+zero the weighted total.  The two-stage protocol is now: evidence-bound
+scoring first, then an explicit, evidence-linked risk annotation on top.
+Zeroing a total duplicates the deduction already applied to the relevant
+dimension and collapses unrelated works into an opaque 0.
 
 A gate must be decided by evidence of failure, not by the absence of a
 particular file or field name.  An entry point called ``start.sh``, ``main.py``
@@ -65,7 +66,7 @@ def evaluate_gates(
     """Evaluate all hard gates from harness outputs.
 
     Returns the list of GateResult (one per gate). ``all(g.passed)`` decides
-    whether the work proceeds to soft scoring.
+    whether the report carries a risk flag; scoring always proceeds.
     """
     gates: List[GateResult] = []
     gcfg = cfg.get("gates", {})

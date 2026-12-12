@@ -227,7 +227,7 @@ class RuntimeProbeReviewer(Reviewer):
         if not ctx.allows("runtime_probe"):
             return self._result([], "runtime-probe modality disabled (ablation)")
         adopted = [f for f in ctx.analyzer_findings
-                   if f.reviewer == "runtime_probe"]
+                   if f.reviewer in ("runtime_probe", "scope")]
         return self._result(
             [Finding(dimension=f.dimension, severity=f.severity,
                      title=f.title, detail=f.detail,

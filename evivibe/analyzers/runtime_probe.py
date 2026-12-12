@@ -31,9 +31,9 @@ import subprocess
 from typing import Dict, List, Tuple
 
 from ..schema import Evidence, Finding
+from . import scope
 
-_SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__",
-              "build", "dist", "coverage", ".next", ".cache"}
+_SKIP_DIRS = scope.SKIP_DIRS
 _SRC_EXT = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".py", ".html",
             ".vue", ".svelte", ".java", ".go", ".rb", ".php"}
 _MAX_FILES = 400

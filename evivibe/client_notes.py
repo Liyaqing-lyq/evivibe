@@ -159,31 +159,48 @@ _GATE_TEXT = {
     "boot": {
         "explain": "作品能不能正常打开、跑起来。",
         "pass_impact": "可以正常打开使用。",
-        "fail_impact": "打不开，后面所有功能都没法验证，按规则总分直接记 0。",
+        "fail_impact": "打不开会让功能相关的分数明显偏低，并标为需优先确认的风险；总分照常给出，不再归零。",
         "action": "先确认按照说明文件里的步骤能打开；把打开成功时的画面或日志留一份。",
     },
     "core_tasks": {
         "explain": "最常用的那几个操作，是不是真的做成功了。",
         "pass_impact": "主要操作都实测通过。",
-        "fail_impact": "核心操作没通过，按规则总分直接记 0——哪怕页面做得再好看也不计入。",
+        "fail_impact": "核心操作没通过会直接拉低功能维度分，并单列为需优先修复的风险；页面做得好也不会把这条问题抹掉。",
         "action": "把最常用的三到四个操作逐个做一遍，留下成功/失败的记录；失败的地方先修好再重新提交。",
     },
     "security": {
         "explain": "有没有明显会伤到用户资料的高风险问题。",
-        "pass_impact": "没有发现会被一票否决的高风险问题。",
-        "fail_impact": "存在高风险问题，按规则总分直接记 0，且不建议对外使用。",
+        "pass_impact": "没有发现需要单独提醒的高风险问题。",
+        "fail_impact": "存在高风险问题，安全维度分会被明显扣低并单列提醒；总分照常给出，不会归零，但对外使用前应先修好。",
         "action": "把报告中标注为安全相关的条目逐条处理并复测；确认前不要收集真实用户信息。",
     },
     "persistence": {
         "explain": "关掉页面再打开，之前填的内容还在不在。",
         "pass_impact": "内容能保存下来。",
-        "fail_impact": "用户填的东西一刷新就没了，按规则总分直接记 0。",
+        "fail_impact": "用户填的东西一刷新就没了，可靠性维度会被扣分并单列提醒，总分不再归零。",
         "action": "实际做一次「填内容 → 关掉 → 重新打开」，确认内容还在，并留下记录。",
     },
 }
 
 # Ordered by priority: first matching pattern wins.
 _FINDING_RULES: List[tuple] = [
+    (("编译后的程序包", "未找到可评审源码"), {
+        "plain": "这是一个编译后的程序包，没有源码可以逐行评审",
+        "explain": "包里只有可执行文件、运行库和随包附带的示例与数据；"
+                   "系统不会把示例作品里的问题算到这个作品头上。",
+        "impact": "本次能核验的证据很少，分数按「未观测保守值」给出，"
+                  "只能说明证据支持到什么程度，不能当作对程序质量的结论。",
+        "example": "像只交来一台封装好的机器，没法看到里面每个零件是怎么装的。",
+        "action": "要正式评测，请提交源码包；重新评测后系统会给出基于源码的证据与分数。",
+    }),
+    (("no dependency manifest", "依赖清单"), {
+        "plain": "没写清楚这个程序依赖哪些外部组件",
+        "explain": "源码里没有找到依赖清单（如 requirements.txt、package.json），"
+                   "换一台机器部署时无法一键还原运行环境。",
+        "impact": "程序和现在这台机器上能用，但别人拿去装环境时容易漏装组件、卡在启动阶段。",
+        "example": "像给了菜谱却不写需要哪些调料，别人照着做第一步就卡住。",
+        "action": "补一份依赖清单并写清安装步骤，在干净环境里按清单装一次验证。",
+    }),
     (("乱码", "编码未识别", "mojibake", "替换符"), {
         "plain": "中文论文导进去，正文会变成看不懂的乱码",
         "explain": "系统没有只看说明书，而是把一段中文论文样本做成几种常见编码的真实字节，"
@@ -284,7 +301,7 @@ _FINDING_RULES: List[tuple] = [
     (("security", "injection", "secret", "credential", "pattern-based"), {
         "plain": "发现需要留意的安全相关写法",
         "explain": "系统在代码里查到了可能带来风险的模式，或安全相关的检查未通过。",
-        "impact": "可能让不该看到的人看到用户填的内容；如果被评为「高危」，按规则总分直接记 0。",
+        "impact": "可能让不该看到的人看到用户填的内容；若被标为「高危」，安全维度会明显扣分并单列风险，总分不再归零。",
         "example": "像把钥匙放在门垫下面，平时没事，被人发现就麻烦了。",
         "action": "把这一条交给开发确认并修好，修完重新评测；确认前不要收集真实用户信息，也不要在代码里写真实密码或密钥。",
     }),
@@ -306,7 +323,7 @@ _FINDING_FALLBACK = {
 }
 
 _SEV_TEXT = {
-    "critical": ("必须先解决", "这一条不处理，作品不应交付使用；按系统规则，被标为「阻断」的核心问题会让总分直接归零。",
+    "critical": ("必须先解决", "这一条不处理，作品不应交付使用；它已在对应维度扣分里体现，并会单独标为风险，不再额外把总分归零。",
                  "优先安排，修好并复测通过后再对外展示或交付。"),
     "major": ("建议尽快处理", "会在部分使用情形下带来明显麻烦，虽然不一定导致完全不能用。",
               "排进本轮修改清单，改完重新评测一次。"),
@@ -417,11 +434,17 @@ def _scope(report) -> dict:
     """Describe what was and was not checked, in plain words."""
     ev = list(report.evidence or [])
     kinds = {str(_get(e, "kind", "")) for e in ev}
-    # Only real operation records or screenshots count as runtime evidence.
-    # A bare boot log (especially a failed one) does not prove the UI works.
-    has_run = bool(kinds & {"task_log", "screenshot", "runtime_log",
-                           "runtime_probe"})
-    has_probe = "runtime_probe" in kinds
+    # Only real operation records, screenshots or *completed* probes count as
+    # runtime evidence.  A skipped probe (no sources, no Node) proves nothing
+    # and must not make a compiled archive look "actually exercised".
+    probes = [e for e in ev if str(_get(e, "kind", "")) == "runtime_probe"]
+    real_probe = [e for e in probes
+                  if str(_get(e, "payload", {}).get("status", "")) != "skipped"
+                  and str(_get(e, "payload", {}).get("probe", "")) not in
+                  ("app_profile", "task_suite_fit", "work_fingerprint")
+                  and "skipped" not in _text(e, "summary").lower()]
+    has_run = bool(kinds & {"task_log", "screenshot", "runtime_log"}) or bool(real_probe)
+    has_probe = bool(real_probe)
     probe_rows = [_text(e, "summary") for e in ev
                   if str(_get(e, "kind", "")) == "runtime_probe"]
     probes = [e for e in ev if str(_get(e, "kind", "")) == "runtime_probe"]
@@ -496,17 +519,22 @@ def _overall(report) -> dict:
     score = float(_get(report, "weighted_score", 0) or 0)
     status = str(_get(report, "status", "") or "")
     if status == "gated":
-        raw = float(_get(report, "raw_weighted_score", 0) or 0)
+        explain = ("这是旧版「一票否决归零」规则留下的历史报告，其中的 0 分"
+                   "不代表当前评分标准；重新评测一次即可按现行规则给出分数。")
+        impact = "现行规则已在对应维度扣分，不再额外把总分归零。"
+        action = "重新评测这份作品，得到按现行标准的报告。"
+        status_explain = "旧版归零报告：结论口径已变更。"
+    elif status == "flagged":
         exps = list(_get(report, "gate_explanation", []) or [])
-        names = "、".join(str(e.get("label", "")) for e in exps) or "硬门槛"
+        names = "、".join(str(e.get("label", "")) for e in exps) or "风险检查项"
         whats = "；".join(str(e.get("what", "")) for e in exps)
         fixes = "；".join(str(e.get("fix", "")) for e in exps)
-        explain = (f"总分记为 0，不是因为「整体做得差」，而是「{names}」没通过；"
-                   f"归零前按各维度加权本来是 {raw:.1f} 分。")
-        impact = (f"没通过的具体是：{whats or '详见硬门槛'}。"
-                 "按两阶段协议，一票否决项不能用其他维度的高分抵消。")
-        action = fixes or "先看下方「硬门槛」里哪一条没通过，只处理那一条，然后重新评测。"
-        status_explain = "被硬门槛拦截：暂不通过，需要先解决门槛问题。"
+        explain = (f"综合得分 {score:.1f} 分（满分 100）；另有「{names}」"
+                   "这类需要优先处理的风险。")
+        impact = (f"分数按各维度证据正常算出，风险项已在对应维度扣过分，"
+                  f"不会重复再扣一次；需要关注的是：{whats or '详见风险检查项'}。")
+        action = fixes or "先看下方「风险检查项」，把标注的问题修好再重新评测。"
+        status_explain = "有需优先处理的风险：分数照常给出，不是 0 分结论。"
     elif status == "error":
         explain = "这次评测过程本身出了异常，没能正常算出结果。"
         impact = "当前分数不能作为结论使用。"
@@ -516,7 +544,7 @@ def _overall(report) -> dict:
         explain = f"综合得分 {score:.1f} 分（满分 100），属于表现较好的一档。"
         impact = "整体可用，剩下的问题多为改进项，不影响正常使用。"
         action = "按下方「轻微」类建议排期优化即可；改动后重新评测。"
-        status_explain = "通过评测：表示没有触发一票否决项，不等于「没有任何问题」。"
+        status_explain = "通过评测：表示没有需单独提醒的风险项，不等于「没有任何问题」。"
     elif score >= 70:
         explain = f"综合得分 {score:.1f} 分（满分 100），属于中等偏上。"
         has_probe = any(str(_get(e, "kind", "")) == "runtime_probe"
@@ -528,19 +556,19 @@ def _overall(report) -> dict:
         else:
             impact = "主体能用，但有若干地方缺少验证记录或说明材料，因此分数被压低；不等于作品不能用。"
             action = "优先补齐「没有留下记录」的几项（见缺陷清单），再重新评测，通常分数会明显回升。"
-        status_explain = "通过评测：表示没有触发一票否决项，不等于「没有任何问题」。"
+        status_explain = "通过评测：表示没有需单独提醒的风险项，不等于「没有任何问题」。"
     elif score >= 60:
         explain = f"综合得分 {score:.1f} 分（满分 100），刚过及格线。"
         impact = "能用，但存在需要尽快处理的短板。"
         action = "先处理「阻断 / 严重」级别的条目，改完重新评测。"
-        status_explain = "通过评测：表示没有触发一票否决项，不等于「没有任何问题」。"
+        status_explain = "通过评测：表示没有需单独提醒的风险项，不等于「没有任何问题」。"
     else:
         explain = f"综合得分 {score:.1f} 分（满分 100），偏低。"
         impact = "有较明显的短板，直接交付风险较高。"
         action = "按「主要发现」逐条补齐材料并修复，再重新评测。"
         status_explain = "未通过：需要较大幅度补正。"
     cov = float(_get(report, "coverage", 0) or 0)
-    if status != "gated" and 0 < cov < 0.5:
+    if status == "accepted" and 0 < cov < 0.5:
         impact += (f" 注意：本次只有 {cov * 100:.0f}% 的评分权重有实际证据，"
                    "其余维度按保守假设计入，因此这个分数可信度有限；"
                    "补上真实运行记录后重新评测会更准确。")
@@ -587,7 +615,7 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
         t = _GATE_TEXT.get(name, {
             "explain": "一项必须满足的基本要求。",
             "pass_impact": "这一项通过。",
-            "fail_impact": "这一项未通过，按规则总分直接记 0。",
+            "fail_impact": "这一项未通过，会扣低对应维度分并单列为风险项，总分不再归零。",
             "action": "按报告中对应条目补齐材料并重新评测。",
         })
         reason = _text(g, "reason")
@@ -639,20 +667,23 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
     scope = _scope(report)
     overall = _overall(report)
 
-    # Main findings: the three most important things a reviewer must know.
+    # Main findings: derived only from THIS report's own findings.  A
+    # canned story about another work's Chinese-paper import must never be
+    # told about the work currently under review.
     probe_mode = bool(scope.get("probe_mode"))
+    key_issues = [f["plain"] for f in findings
+                  if f["severity"] in ("critical", "major")]
     has_encoding = any("乱码" in f["title"] or "编码未识别" in f["title"]
                        for f in findings)
     main = []
     if probe_mode:
         main.append("这次系统自己把程序的关键路径试了一遍（不是只看说明书和截图）："
-                    + ("实测复现出中文论文导入乱码，这是最影响实际使用的一条；"
-                       if has_encoding else
-                       "编码重放未发现乱码；")
+                    + (("实测复现出：" + "；".join(key_issues[:2]) + "。")
+                       if key_issues else "编码重放与能力核对没有发现可复现的问题；")
                     + "不合适的标准任务清单已不再拿来扣分。")
     if scope["static_only"]:
-        main.append("这次只看得到材料、看不到实际操作记录，所以多条问题写的是「没有留下记录」，"
-                    "意思是「无法验证」，不是「已经坏了」。补齐运行记录是最有效的一步。")
+        main.append("这次没有拿到可核验的运行或重放证据，多条问题写的是「没有留下记录」，"
+                    "意思是「无法验证」，不是「已经坏了」；补齐源码或运行记录最有效。")
     if scope["boot_failed"]:
         main.append("提交材料里有一条「打开记录」显示那一次没能成功打开；"
                     "这不代表作品一定打不开，但需要补一次成功打开的记录才能确认。")
@@ -672,8 +703,8 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
         main.append("分数主要来自实际重放得到的证据；补齐说明书或截图不再是提分手段，"
                     "修好实测复现的问题后重新评测即可。")
     else:
-        main.append("分数是「证据充分程度」的反映：把需求说明、运行记录、截图和"
-                    "人机对话补齐，同样的作品通常能拿到更接近真实水平的分数。")
+        main.append("分数是「证据充分程度」的反映：补上可被核验的源码与运行记录，"
+                    "同样的作品通常能拿到更接近真实水平的分数。")
 
     impact_lines = []
     if scope["static_only"]:
@@ -681,29 +712,31 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
                             "因此功能相关分数偏低，结论只能作为参考。")
     if counts["critical"]:
         impact_lines.append("对交付的影响：存在 " + str(counts["critical"])
-                            + " 条「阻断」级条目，按系统规则需要优先处理。")
+                            + " 条「阻断」级条目，已在对应维度扣分，需要优先处理"
+                              "（不再额外把总分归零）。")
     if has_encoding:
-        impact_lines.append("对使用者的实际影响：上传排版正常的中文论文后，"
-                            "正文可能变成问号和方块拼成的乱码，"
-                            "检索、问答与引用都会跟着出错；其余普通操作大多不受影响。")
+        impact_lines.append("对使用者的实际影响：实测证据显示内容导入后可能出现乱码，"
+                            "正文相关的检索、问答与引用会跟着出错；其余普通操作大多不受影响。")
     else:
-        impact_lines.append("对使用者的实际影响：普通操作大多不受影响；"
-                            "容易遇到的是「连点两下出现重复内容」「手机上排版挤在一起」"
-                            "这类小麻烦，以及「以后改动会更费劲」。")
-    impact_lines.append("对后续维护的影响：说明文字和检查清单偏少，"
-                        "换人接手时理解成本会比较高。")
+        impact_lines.append("对使用者的实际影响：本次证据里没有出现影响主要操作的"
+                            "实测缺陷；剩余条目多为维护与评审完整性方面的改进项。")
+    impact_lines.append("对后续维护的影响：见下方逐条解释，按等级排期处理即可；"
+                        "没有证据支持的推测不会写进结论。")
 
     if overall["status"] == "gated":
-        conclusion = ("本次未通过。按系统规则，硬门槛未通过时总分归零；"
-                      "先只解决门槛那一条，再重新评测即可，不需要推翻全部工作。")
+        conclusion = ("这是旧版归零规则留下的历史报告；重新评测一次，"
+                      "即可按现行标准（风险标注、不归零）给出分数。")
+    elif overall["status"] == "flagged":
+        conclusion = ("分数已按各维度证据算出，另有需优先处理的风险项"
+                      + ("：" + "；".join(key_issues[:2]) if key_issues else "")
+                      + "；风险已在对应维度扣过分，不会重复归零，修好后复测即可。")
     elif scope["static_only"]:
-        conclusion = ("本次为静态体检，状态为「通过评测」，但请注意：这只是"
-                       "「没有触发一票否决」，不代表功能已全部验证。"
-                       "建议补齐运行记录、需求说明、截图和人机对话后重新评测，"
-                       "再据此做正式结论。")
+        conclusion = ("本次为静态体检，分数按未观测的保守口径给出；它只说明"
+                       "「现有证据支持到什么程度」，不代表功能已全部验证。"
+                       "补齐源码或运行记录后重新评测，再据此做正式结论。")
     elif probe_mode and (counts["critical"] or counts["major"]):
-        conclusion = ("主体可用，但系统实测复现出会影响真实使用的问题"
-                      + ("（中文论文导入乱码）" if has_encoding else "")
+        conclusion = ("主体可用，但实测复现出会影响真实使用的问题"
+                      + ("：" + "；".join(key_issues[:2]) if key_issues else "")
                       + "；建议先修好这几条并复测，同一组样本会再跑一遍验证。")
     elif counts["critical"] or counts["major"]:
         conclusion = ("可以使用，但建议先把「阻断 / 严重」级条目处理完并复测；"
@@ -874,16 +907,16 @@ def render_addendum_html(notes: dict) -> str:
 
     # 5 gates
     p.append('<div class="cv-sec"><div class="cv-t">'
-             '<span class="cv-n">5</span>硬门槛：一票否决项</div>')
+             '<span class="cv-n">5</span>风险检查项</div>')
     p.append('<p class="cv-lead" style="margin-bottom:12px">'
-             '「硬门槛」可以理解为几条最基本的入场要求：任何一条不满足，'
-             '不管其他方面多好，总分都会直接记 0。本次结果如下。</p>')
+             '这几项是最基本的入场要求：任何一条不满足，都会在对应维度里'
+             '扣分并被单独标出，但<b>不会再把总分记 0</b>。本次结果如下。</p>')
     for g in notes["gates"]:
         mark = "✓ 通过" if g["passed"] else "✗ 未通过"
         detail = f'{mark} — {g["impact"]}'
         if g.get("what") and not g["passed"]:
-            detail += (f'<br>具体没通过的是：{_esc(g["what"])}'
-                       f'（归零前原始加权分 {_esc(g["raw_score"])} 分）')
+            detail += (f'<br>需要关注的是：{_esc(g["what"])}'
+                       f'（未收缩原始加权分 {_esc(g["raw_score"])} 分）')
         p.append(_card(g["label"], "", "", g["explain"], detail, g["action"]))
     p.append('</div>')
 
@@ -987,14 +1020,14 @@ def render_addendum_md(notes: dict) -> str:
           f'- 这是说：{d["explain"]}\n'
           f'- 实际影响：{d["impact"]}\n'
           f'- 建议：{d["action"]}\n')
-    A('\n### 5. 硬门槛：一票否决项\n')
-    A('「硬门槛」是几条最基本的入场要求，任何一条不满足，'
-      '不管其他方面多好，总分都会直接记 0。\n')
+    A('\n### 5. 风险检查项\n')
+    A('这几项是最基本的入场要求，任何一条不满足，都会在对应维度里扣分'
+      '并被单独标出，但不会再把总分记 0。\n')
     for g in notes["gates"]:
         A(f'\n**{g["label"]} — {"✓ 通过" if g["passed"] else "✗ 未通过"}**\n'
           f'- 这是说：{g["explain"]}\n'
           f'- 实际影响：{g["impact"]}\n'
-          + (f'- 具体没通过：{g["what"]}（归零前原始加权分 {g["raw_score"]} 分）\n'
+          + (f'- 需要关注：{g["what"]}（未收缩原始加权分 {g["raw_score"]} 分）\n'
              if g.get("what") and not g["passed"] else "")
           + f'- 建议：{g["action"]}\n')
     A('\n### 6. 问题等级与问题清单逐条白话解释（原顺序、原等级、原文未改）\n')

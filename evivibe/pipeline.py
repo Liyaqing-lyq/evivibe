@@ -28,7 +28,33 @@ from .reviewers.base import ReviewContext
 from .reviewers.llm import build_llm_ensemble
 from .reviewers.mock import build_mock_ensemble
 from .runners.replay import ReplayRunner
-from .schema import EvaluationReport, Finding
+from .schema import EvaluationReport, Evidence, Finding
+
+
+def _scope_note(work_dir: str) -> Tuple[List[Evidence], List[Finding]]:
+    """Say plainly when there is nothing of the work's own to review.
+
+    A compiled trial build contains PyInstaller DLLs, seed examples and PR
+    records, but no source of its own.  Scoring those borrowed files as the
+    work itself produced both the false ``eval()`` block and another work's
+    Chinese-paper mojibake in the conclusion.
+    """
+    if work_fingerprint._source_files(work_dir):
+        return [], []
+    ev = Evidence(
+        kind="static_scan", source="scope",
+        summary="未找到作品自身的源码文件（导入包为编译产物或只含随包资源）",
+        payload={"in_scope_source_files": 0,
+                 "note": "bundle/seed/_internal 等随包示例与运行时不计入作品源码"})
+    fd = Finding(
+        dimension="functionality", severity="info",
+        title="这是编译后的程序包，未找到可评审源码",
+        detail=("包里只有可执行文件和随包附带的示例、运行库与数据，"
+                "没有属于作品本身的源码。系统不会拿示例作品的问题来代评，"
+                "因此本次证据覆盖率偏低，分数按「未观测保守值」给出，"
+                "不能当作对这个程序的质量结论；要正式评测请提交源码包。"),
+        evidence_ids=[ev.id], confidence=0.4, reviewer="scope")
+    return [ev], [fd]
 
 
 def evaluate_work(
@@ -74,7 +100,19 @@ def evaluate_work(
     else:
         fp_ev = []
 
-    evidence = (code_ev + sec_ev + sem_ev + probe_ev + fp_ev
+    scope_ev, scope_fd = _scope_note(work_dir)
+    if scope_ev:
+        # With no source of its own, "no dependency manifest" / "low comment
+        # ratio" are statements about an empty tree, not defects of this
+        # compiled artifact.  Keep their evidence (which records the scope)
+        # but do not turn them into user-facing claims.
+        analyzer_findings = [f for f in analyzer_findings
+                             if f.reviewer not in ("code_metrics",
+                                                   "semantic_defects",
+                                                   "security_scan")]
+    analyzer_findings += scope_fd
+
+    evidence = (code_ev + sec_ev + sem_ev + probe_ev + fp_ev + scope_ev
                 + [proc_ev] + task_ev)
 
     # ---- reviewer ensemble -------------------------------------------------------

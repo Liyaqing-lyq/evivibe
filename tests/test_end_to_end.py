@@ -33,13 +33,17 @@ def test_good_work_accepted():
     assert all(set(f.evidence_ids) <= ids for f in report.findings if f.evidence_ids)
 
 
-def test_bad_work_gated():
+def test_bad_work_flagged_but_not_zeroed():
     report = evaluate_work(BAD, TASKS, _cfg())
-    assert report.status == "gated"
+    assert report.status == "flagged"
     failed = {g.name for g in report.gates if not g.passed}
     assert "core_tasks" in failed
     assert "security" in failed  # eval() critical finding is evidence-bound
-    assert report.weighted_score == 0.0
+    # Risk checks annotate the report; they no longer override the score.
+    assert report.weighted_score > 0
+    assert report.raw_weighted_score > report.weighted_score
+    assert report.gate_explanation
+    assert "不再" in report.gate_explanation[0]["why_zero"]
 
 
 def test_strict_binding_still_passes_good_work():
@@ -80,7 +84,7 @@ def test_cli_evaluate(tmp_path, capsys):
 def test_cli_evaluate_gated_exit_code(tmp_path):
     rc = cli_main(["evaluate", "--work", BAD, "--tasks", TASKS,
                    "--out", str(tmp_path)])
-    assert rc == 2  # gated works exit non-zero
+    assert rc == 2  # flagged (risk-annotated) works still exit non-zero
 
 
 def test_cli_selftest():
@@ -91,7 +95,7 @@ def test_report_markdown_contains_evidence(tmp_path):
     report = evaluate_work(GOOD, TASKS, _cfg())
     from evivibe.report import render_markdown
     md = render_markdown(report)
-    assert "Hard gates" in md
+    assert "Risk checks" in md
     assert "demo-todo" in md
     assert "Evidence" in md
     assert "digest" in md
