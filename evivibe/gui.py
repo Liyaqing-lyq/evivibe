@@ -608,6 +608,9 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/works":
             self._json({"works": _discover_works(),
                         "tasks": _STATE["tasks"].replace("\\", "/")})
+        elif path == "/api/trash":
+            from . import trash as trash_mod
+            self._json(trash_mod.list_items(_STATE["base"]))
         elif path == "/api/compare":
             self._json(_compare_data(
                 case_id=query.get("case", [""])[0],
@@ -708,6 +711,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ---- POST ----------------------------------------------------------
     def do_POST(self) -> None:
+        if self.path.startswith("/api/trash/"):
+            self._handle_trash_api()
+            return
         if self.path == "/api/import":
             self._handle_import()
             return
@@ -741,6 +747,45 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(_eval_one(work_dir, static_only))
         except Exception as exc:  # surface pipeline errors to the UI
             self._json({"error": f"{type(exc).__name__}: {exc}"}, 500)
+
+    def _handle_trash_api(self) -> None:
+        """Cleanup gestures: move to bin, restore, or purge permanently."""
+        from . import trash as trash_mod
+        base, out_dir = _STATE["base"], _STATE["out_dir"]
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+        except (ValueError, OSError, TypeError):
+            self._json({"error": "请求格式不正确"}, 400)
+            return
+        action = self.path.rsplit("/", 1)[-1]
+        try:
+            if action == "trash":
+                # Resolve against the scanned works rather than trusting a
+                # client-supplied path: only known work folders are movable.
+                match = next((w for w in _discover_works()
+                              if w["dir"] == body.get("dir")), None)
+                if not match:
+                    raise ValueError("这份作品已不在列表中，请刷新页面后再试")
+                item = trash_mod.trash_work(
+                    base, out_dir, match["id"], match["dir"], match["title"])
+                self._json({"item": item,
+                            "count": trash_mod.list_items(base)["count"],
+                            "work_count": _count_works()})
+            elif action == "restore":
+                result = trash_mod.restore(base, out_dir,
+                                          str(body.get("id", "")))
+                self._json({"result": result, "bin": trash_mod.list_items(base),
+                            "work_count": _count_works()})
+            elif action == "purge":
+                result = trash_mod.purge(base, str(body.get("id", "")) or None)
+                self._json({"result": result, "bin": trash_mod.list_items(base)})
+            else:
+                self._json({"error": "not found"}, 404)
+        except ValueError as exc:
+            self._json({"error": str(exc)}, 400)
+        except OSError as exc:
+            self._json({"error": "文件操作失败：%s" % exc}, 500)
 
     def _handle_dispute_submit(self) -> None:
         try:
@@ -1105,9 +1150,73 @@ _PAGE = r"""<!DOCTYPE html>
              border-top-color: #fff; animation: spin .7s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  /* ---------- work cards ---------- */
+  /* ---------- cleanup shelf + trash bin ---------- */
+  .shelf { display: flex; align-items: center; justify-content: space-between;
+           flex-wrap: wrap; gap: 14px; margin-top: 26px; }
+  .shelf-copy { display: flex; align-items: baseline; gap: 10px; }
+  .shelf-copy b { font-size: 14px; font-weight: 500; letter-spacing: -.01em; }
+  .trash-bin { display: flex; align-items: center; gap: 11px; padding: 9px 13px;
+       border: 1px dashed var(--dash); border-radius: 12px; background: var(--surface);
+       cursor: pointer; transition: transform 240ms var(--spring),
+                  border-color 240ms var(--ease), background 240ms var(--ease); }
+  .trash-bin:hover { border-color: var(--brand); }
+  .trash-bin > svg { width: 20px; height: 20px; flex: 0 0 auto; color: var(--muted);
+       transition: color 240ms var(--ease); }
+  .trash-bin .tb-copy { display: flex; flex-direction: column; line-height: 1.35; }
+  .trash-bin .tb-copy b { font-size: 12.5px; font-weight: 500; }
+  .trash-bin .tb-copy span { font-size: 11px; color: var(--muted); }
+  .trash-bin.hot { border-color: var(--bad); background: rgba(255,124,134,.10);
+       transform: scale(1.03); }
+  .trash-bin.hot > svg, .trash-bin.hot .tb-copy b { color: var(--bad); }
+  .trash-bin.busy { opacity: .6; pointer-events: none; }
+  .tb-open { border: 1px solid var(--line); background: var(--surface-2);
+       color: var(--ink); border-radius: 8px; padding: 6px 10px;
+       font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+  .tb-open:hover { border-color: var(--brand); }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-           gap: 16px; margin-top: 24px; }
+           gap: 16px; margin-top: 14px; }
+  .card[draggable="true"] { cursor: grab; }
+  .card.dragging { opacity: .4; transform: scale(.98); }
+
+  /* ---------- bin drawer ---------- */
+  .tb-overlay { position: fixed; inset: 0; z-index: 65; background: rgba(0,0,0,.55);
+       backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+       display: flex; justify-content: flex-end; }
+  .tb-overlay[hidden] { display: none; }
+  .tb-panel { width: min(520px, 100%); height: 100%; overflow-y: auto;
+       background: var(--surface); border-left: 1px solid var(--line);
+       padding: 28px 26px 50px; box-shadow: -20px 0 60px rgba(0,0,0,.35);
+       animation: drawerIn 300ms var(--spring); }
+  .tb-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .tb-panel h3 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -.02em; }
+  .tb-panel-head p { margin: 6px 0 0; }
+  .tb-close { border: 1px solid var(--line); background: var(--surface-2);
+       color: var(--ink); border-radius: 9px; width: 32px; height: 32px;
+       cursor: pointer; font-size: 16px; line-height: 1; flex: 0 0 auto; }
+  .tb-list { margin-top: 24px; }
+  .tb-empty { border: 1px dashed var(--dash); border-radius: 12px; padding: 26px 18px;
+       color: var(--muted); font-size: 12.5px; line-height: 1.8; text-align: center; }
+  .tb-row { display: flex; align-items: center; justify-content: space-between;
+       gap: 12px; border: 1px solid var(--line); border-radius: 12px;
+       background: var(--surface-2); padding: 13px 14px; margin-bottom: 10px; }
+  .tb-row-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .tb-row-main b { font-size: 13px; font-weight: 500; overflow: hidden;
+       text-overflow: ellipsis; white-space: nowrap; }
+  .tb-row-btns { display: flex; gap: 6px; flex: 0 0 auto; }
+  .tb-row-btns button { border: 1px solid var(--line); background: var(--surface);
+       color: var(--ink); border-radius: 8px; padding: 6px 10px;
+       font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+  .tb-row-btns button:hover { border-color: var(--brand); }
+  .tb-row-btns button.danger { color: var(--bad); }
+  .tb-row-btns button.danger.armed { background: var(--bad); color: #fff; border-color: transparent; }
+  .tb-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+       margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .tb-foot button { border: 1px solid var(--line); background: var(--surface-2);
+       color: var(--bad); border-radius: 8px; padding: 7px 12px;
+       font-size: 12px; cursor: pointer; }
+  .tb-foot button.armed { background: var(--bad); color: #fff; border-color: transparent; }
+
+  /* ---------- work cards ---------- */
   .card { position: relative; background: var(--surface); border-radius: 12px; padding: 20px;
           box-shadow: var(--shadow);
           transition: transform 280ms var(--spring), box-shadow 280ms var(--ease), background 280ms var(--ease); }
@@ -1742,6 +1851,17 @@ _PAGE = r"""<!DOCTYPE html>
     <div class="status" id="status"></div>
   </div>
 
+  <div class="shelf">
+    <div class="shelf-copy"><b>作品清单</b><span class="hint" id="works-count"></span></div>
+    <div class="trash-bin" id="trash-bin" title="把作品卡片拖进来清理，或点开查看回收站">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>
+      </svg>
+      <div class="tb-copy"><b id="tb-title">拖到这里清理</b><span id="tb-sub">回收站 · 0 份</span></div>
+      <button class="tb-open" id="tb-open">查看回收站</button>
+    </div>
+  </div>
+
   <div class="cards" id="cards"><div class="hint">正在扫描作品目录…</div></div>
 
   <section class="hp" id="hp">
@@ -1767,6 +1887,20 @@ _PAGE = r"""<!DOCTYPE html>
 
   <div class="hp-overlay" id="hp-overlay" hidden>
     <div class="hp-drawer" id="hp-drawer" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <div class="tb-overlay" id="tb-overlay" hidden>
+    <div class="tb-panel" role="dialog" aria-modal="true">
+      <div class="tb-panel-head">
+        <div><h3>回收站</h3><p class="hint" id="tb-panel-sub">清理过的作品先收在这里，随时能放回去。</p></div>
+        <button class="tb-close" onclick="closeTrashPanel()" aria-label="关闭">×</button>
+      </div>
+      <div class="tb-list" id="tb-list"></div>
+      <div class="tb-foot">
+        <button id="tb-purge-all">清空回收站</button>
+        <span class="hint">彻底删除后无法恢复</span>
+      </div>
+    </div>
   </div>
 
   <div class="result" id="result">
@@ -2219,11 +2353,192 @@ function openFeedbackFor(title, fid) {
   document.getElementById('fb-reason').focus();
 }
 
+// ---------- cleanup / trash bin ----------
+let WORKS = [], DRAG_WORK = null, BIN = {items: [], count: 0, size_bytes: 0};
+const trashBin = document.getElementById('trash-bin');
+const tbOverlay = document.getElementById('tb-overlay');
+let purgeArmed = null, purgeTimer = null;
+
+function fmtSize(b) {
+  b = Number(b) || 0;
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+  return (b / 1048576).toFixed(1) + ' MB';
+}
+function ipNotice(tag, body, actions) {
+  document.getElementById('ip-chat').innerHTML = ipMsg({tag: tag,
+    body: '<div class="say">' + body + '</div>' +
+      (actions ? ipActions(actions) : '')});
+}
+function openTrashPanel() { tbOverlay.hidden = false; loadBin(); }
+function closeTrashPanel() {
+  tbOverlay.hidden = true;
+  if (purgeArmed) {
+    purgeArmed.btn.classList.remove('armed');
+    purgeArmed.btn.textContent = purgeArmed.text;
+    purgeArmed = null;
+  }
+  clearTimeout(purgeTimer);
+}
+tbOverlay.addEventListener('click', e => { if (e.target === tbOverlay) closeTrashPanel(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !tbOverlay.hidden) closeTrashPanel();
+});
+trashBin.addEventListener('click', () => openTrashPanel());
+
+function isFileDrag(e) {
+  const t = e.dataTransfer && e.dataTransfer.types;
+  return !!t && Array.prototype.indexOf.call(t, 'Files') >= 0;
+}
+trashBin.addEventListener('dragover', e => {
+  if (!DRAG_WORK) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  trashBin.classList.add('hot');
+  document.getElementById('tb-title').textContent = '松手放进回收站';
+});
+trashBin.addEventListener('dragleave', e => {
+  if (trashBin.contains(e.relatedTarget)) return;
+  trashBin.classList.remove('hot');
+  document.getElementById('tb-title').textContent = '拖到这里清理';
+});
+trashBin.addEventListener('drop', e => {
+  e.preventDefault(); e.stopPropagation();
+  let w = DRAG_WORK;
+  if (!w) {
+    const id = e.dataTransfer.getData('text/plain');
+    w = WORKS.find(x => x.id === id);
+  }
+  DRAG_WORK = null;
+  trashBin.classList.remove('hot');
+  document.getElementById('tb-title').textContent = '拖到这里清理';
+  if (w) doTrash(w);
+});
+
+async function loadBin() {
+  try {
+    BIN = await (await fetch('/api/trash', {cache: 'no-store'})).json();
+  } catch (e) { BIN = {items: [], count: 0, size_bytes: 0}; }
+  document.getElementById('tb-sub').textContent = '回收站 · ' + BIN.count + ' 份';
+  document.getElementById('tb-panel-sub').textContent = BIN.count
+    ? '共 ' + BIN.count + ' 份 · ' + fmtSize(BIN.size_bytes) +
+      '；源码和报告都还留着，恢复即可放回原位。'
+    : '清理过的作品先收在这里，随时能放回去。';
+  renderTrashPanel();
+}
+function renderTrashPanel() {
+  const el = document.getElementById('tb-list');
+  if (!BIN.items.length) {
+    el.innerHTML = '<div class="tb-empty">回收站是空的。<br>' +
+      '把上面的作品卡片拖进垃圾桶，源码和它生成的报告会先收在这里，不会直接抹掉。</div>';
+    return;
+  }
+  el.innerHTML = BIN.items.map(x =>
+    '<div class="tb-row"><div class="tb-row-main"><b>' + esc(x.title) + '</b>' +
+    '<span class="hint">' + esc(x.original_name) + ' · ' + esc(x.removed_at) +
+    ' · ' + (x.reports || []).length + ' 份报告 · ' + fmtSize(x.size_bytes) + '</span></div>' +
+    '<div class="tb-row-btns"><button data-act="restore" data-id="' + esc(x.id) + '">恢复</button>' +
+    '<button class="danger" data-act="purge" data-id="' + esc(x.id) + '">彻底删除</button>' +
+    '</div></div>').join('');
+}
+document.getElementById('tb-list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'restore') restoreTrash(b.dataset.id);
+  else armPurge(b, b.dataset.id);
+});
+function armPurge(btn, id) {
+  if (purgeArmed && purgeArmed.id === id && purgeArmed.btn === btn) {
+    clearTimeout(purgeTimer); purgeArmed = null;
+    purgeTrash(id);
+    return;
+  }
+  if (purgeArmed) {
+    purgeArmed.btn.classList.remove('armed');
+    purgeArmed.btn.textContent = purgeArmed.text;
+  }
+  purgeArmed = {id: id, btn: btn, text: btn.textContent};
+  btn.classList.add('armed');
+  btn.textContent = id ? '再点一次，彻底删除' : '再点一次，清空回收站';
+  clearTimeout(purgeTimer);
+  purgeTimer = setTimeout(() => {
+    if (!purgeArmed) return;
+    purgeArmed.btn.classList.remove('armed');
+    purgeArmed.btn.textContent = purgeArmed.text;
+    purgeArmed = null;
+  }, 5000);
+}
+document.getElementById('tb-purge-all').addEventListener('click', e => {
+  if (BIN.count) armPurge(e.currentTarget, '');
+});
+
+async function trashPost(action, payload) {
+  const r = await fetch('/api/trash/' + action, {method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)});
+  const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  return d;
+}
+async function doTrash(w) {
+  trashBin.classList.add('busy');
+  try {
+    const d = await trashPost('trash', {dir: w.dir});
+    await loadWorks();
+    await loadBin();
+    statusEl.className = 'status ok';
+    statusEl.textContent = '「' + d.item.title + '」已放进回收站；源码和 ' +
+      d.item.reports.length + ' 份报告都留着，随时可以恢复。';
+    ipNotice('已收进回收站',
+      '「' + esc(d.item.title) + '」和它的 ' + d.item.reports.length +
+      ' 份报告一起挪进了回收站，没有直接抹掉。现在里面共 ' + d.count + ' 份。',
+      [{text: '打开回收站', href: 'javascript:void(0)',
+        onclick: 'openTrashPanel();return false', cls: 'primary'}]);
+  } catch (e) {
+    statusEl.className = 'status err';
+    statusEl.textContent = '清理失败：' + e.message;
+  } finally { trashBin.classList.remove('busy'); }
+}
+async function restoreTrash(id) {
+  try {
+    const d = await trashPost('restore', {id: id});
+    await loadWorks();
+    await loadBin();
+    statusEl.className = 'status ok';
+    statusEl.textContent = '「' + d.result.restored + '」已放回作品清单' +
+      (d.result.report_conflicts ? '；同名的新报告保留，旧报告加了 -restored 后缀' : '') + '。';
+    ipNotice('已放回原位', '「' + esc(d.result.restored) +
+      '」回到作品清单了，可以直接再评测。', [{text: '去评测', href: 'javascript:void(0)',
+      onclick: 'closeTrashPanel();goto(\'eval\');return false', cls: 'primary'}]);
+  } catch (e) {
+    statusEl.className = 'status err';
+    statusEl.textContent = '恢复失败：' + e.message;
+  }
+}
+async function purgeTrash(id) {
+  try {
+    const d = await trashPost('purge', id ? {id: id} : {});
+    await loadBin();
+    statusEl.className = 'status ok';
+    statusEl.textContent = id ? '已彻底删除 1 份，无法恢复。'
+      : '回收站已清空（' + d.result.purged + ' 份），无法恢复。';
+    ipNotice('已彻底清理', id ? '这份作品的源码和报告已经从磁盘上删掉，没法再恢复。'
+      : '回收站清空了，里面 ' + d.result.purged + ' 份作品的源码和报告都已从磁盘删掉。');
+  } catch (e) {
+    statusEl.className = 'status err';
+    statusEl.textContent = '删除失败：' + e.message;
+  }
+}
+
 // ---------- works ----------
 async function loadWorks() {
   const d = await (await fetch('/api/works')).json();
   const el = document.getElementById('cards');
-  if (!d.works || !d.works.length) {
+  WORKS = d.works || [];
+  document.getElementById('works-count').textContent = WORKS.length + ' 份';
+  const nb = document.getElementById('nb-works');
+  if (nb) nb.textContent = WORKS.length;
+  if (!WORKS.length) {
     el.innerHTML = '<div class="hint">没有发现作品。把作品目录放到 ' +
       '<code>data/works/</code> 或 <code>works/</code> 下（需含 work.json）。</div>';
     return;
@@ -2233,7 +2548,22 @@ async function loadWorks() {
   for (const w of d.works) {
     const c = document.createElement('div');
     c.className = 'card enter';
+    c.draggable = true;
     c.style.setProperty('--d', (i * 26) + 'ms');
+    c.addEventListener('dragstart', e => {
+      DRAG_WORK = w;
+      try { e.dataTransfer.setData('text/plain', w.id); } catch (err) {}
+      e.dataTransfer.effectAllowed = 'move';
+      c.classList.add('dragging');
+      document.getElementById('trash-bin').classList.add('hot');
+      document.getElementById('tb-title').textContent = '松手放进回收站';
+    });
+    c.addEventListener('dragend', () => {
+      DRAG_WORK = null;
+      c.classList.remove('dragging');
+      document.getElementById('trash-bin').classList.remove('hot');
+      document.getElementById('tb-title').textContent = '拖到这里清理';
+    });
     c.addEventListener('animationend', () => c.classList.remove('enter'), {once: true});
     c.innerHTML = '<h3></h3><div class="meta"></div>' +
       '<div class="req"></div><button>评测</button>';
@@ -2802,9 +3132,13 @@ function setDragState(on) {
   drop.classList.toggle('over', on);
   dropTitle.textContent = on ? '松开即可导入' : dropDefaultTitle;
 }
-drop.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; setDragState(true); });
-drop.addEventListener('dragover', e => { e.preventDefault(); });
+drop.addEventListener('dragenter', e => {
+  if (!isFileDrag(e)) return;   // dragging a work card is not an upload
+  e.preventDefault(); dragDepth++; setDragState(true);
+});
+drop.addEventListener('dragover', e => { if (isFileDrag(e)) e.preventDefault(); });
 drop.addEventListener('dragleave', e => {
+  if (!isFileDrag(e)) return;
   e.preventDefault(); dragDepth = Math.max(0, dragDepth - 1);
   if (!dragDepth) setDragState(false);
 });
@@ -2860,7 +3194,8 @@ async function upload(file) {
       : '已导入「' + d.title + '」→ works/' + d.work_id +
         (d.created_manifest ? '（已自动生成 work.json，建议先补充需求描述）' : '');
     if (!d.existing && Number(d.work_count) >= 30) {
-      statusEl.textContent += ' · 当前已有 ' + d.work_count + ' 份作品，建议归档不用的目录';
+      statusEl.textContent += ' · 当前已有 ' + d.work_count +
+        ' 份作品，不用的卡片可以拖进垃圾桶收起来';
     }
     if (!document.getElementById('static-only').checked) {
       const probe = await (await fetch('/api/probe?dir=' +
@@ -3252,6 +3587,7 @@ initIPDrag();
 initIPSay();
 bindEditor();
 loadWorks();
+loadBin();
 bindHumanPR();
 loadHumanPR();
 moveTabIndicator();

@@ -33,6 +33,13 @@ Thumbs.db
 todos.db
 evivibe-gui-output/
 
+# Local cleanup bin: recoverable copies of removed works live on this machine only
+data/.trash/
+data/trash_index.json
+
+# User-imported works (the tracked README and _template stay in the repo)
+works/*/
+
 # Personal practice progress, disputes and user feedback
 data/practice/progress.json
 data/disputes.json
