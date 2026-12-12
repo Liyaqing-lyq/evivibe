@@ -38,12 +38,24 @@ class ReplayRunner(BaseRunner):
         results: List[TaskResult] = []
 
         # ---- boot evidence -------------------------------------------------
-        boot = self.trace.get("boot", {})
-        evidence.append(Evidence(
-            kind="build_log", source="replay:boot",
-            summary="boot " + ("ok" if boot.get("ok") else "FAILED"),
-            payload={"boot_ok": bool(boot.get("ok")),
-                     "log": boot.get("log", "")}))
+        # Absence of a boot section means "no record supplied", NOT "the app
+        # failed to boot".  Emitting boot_ok=False here used to turn any
+        # submission with a differently named / absent trace into a hard-gate
+        # zero.  Only an explicit ok:false in the author's own record counts
+        # as a failure signal.
+        boot = self.trace.get("boot")
+        if isinstance(boot, dict) and boot:
+            flag = boot.get("ok")
+            payload = {"log": boot.get("log", ""),
+                       "source": boot.get("source", "")}
+            if isinstance(flag, bool):
+                payload["boot_ok"] = flag
+            summary = ("boot " + ("ok" if flag else "FAILED")
+                       if isinstance(flag, bool)
+                       else "boot log supplied (no explicit ok flag)")
+            evidence.append(Evidence(
+                kind="build_log", source="replay:boot",
+                summary=summary, payload=payload))
 
         # ---- task results ------------------------------------------------------
         trace_tasks = {t["task_id"]: t for t in self.trace.get("tasks", [])}

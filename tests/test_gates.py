@@ -58,6 +58,90 @@ def test_security_gate_requires_evidence():
     assert gates["security"].passed  # unbound does not block
 
 
+def test_boot_gate_ignores_entrypoint_naming_and_missing_flag():
+    """A runnable app must not be zeroed for not shipping a boot.ok flag."""
+    cfg = {"gates": {"require_boot": True, "require_core_tasks": False,
+                     "block_critical_security": False}}
+    log = Evidence(kind="runtime_log", source="app",
+                   summary="server started on :5000, smoke request 200",
+                   payload={"message": "server started on :5000"})
+    gate = next(g for g in evaluate_gates([], [log], [], cfg)
+                if g.name == "boot")
+    assert gate.passed
+    assert "boot_ok" in gate.reason
+
+
+def test_boot_gate_treats_missing_records_as_unobserved():
+    cfg = {"gates": {"require_boot": True, "require_core_tasks": False,
+                     "block_critical_security": False}}
+    gate = next(g for g in evaluate_gates([], [], [], cfg) if g.name == "boot")
+    assert gate.passed
+    assert "未观测" in gate.reason
+
+
+def test_boot_gate_still_blocks_explicit_uncontradicted_failure():
+    cfg = {"gates": {"require_boot": True, "require_core_tasks": False,
+                     "block_critical_security": False}}
+    gate = next(g for g in evaluate_gates([], [_boot_ev(False)], [], cfg)
+                if g.name == "boot")
+    assert not gate.passed
+    assert "明确显示失败" in gate.reason
+
+
+def test_boot_gate_does_not_block_conflicting_evidence():
+    """A negative boot flag contradicted by real interaction is not a verdict."""
+    cfg = {"gates": {"require_boot": True, "require_core_tasks": False,
+                     "block_critical_security": False}}
+    ok_task = _task("T1", True)
+    gate = next(g for g in evaluate_gates(
+        [ok_task], [_boot_ev(False)], [], cfg) if g.name == "boot")
+    assert gate.passed
+
+
+def test_core_tasks_unobserved_when_only_traces_are_missing():
+    cfg = {"gates": {"require_boot": False, "block_critical_security": False}}
+    tasks = [_task("T1", False), _task("T2", False)]
+    for t in tasks:
+        t.failure_reason = "no recorded trace for this task"
+    gate = next(g for g in evaluate_gates(tasks, [], [], cfg)
+                if g.name == "core_tasks")
+    assert gate.passed
+    assert "未观测" in gate.reason
+
+
+def test_core_tasks_ignores_traceless_tasks_in_rate():
+    cfg = {"gates": {"require_boot": False, "block_critical_security": False}}
+    missing = _task("T9", False)
+    missing.failure_reason = "no recorded trace for this task"
+    gate = next(g for g in evaluate_gates(
+        [_task("T1", True), _task("T2", True), missing], [], [], cfg)
+        if g.name == "core_tasks")
+    assert gate.passed
+
+
+def test_core_tasks_still_blocks_real_failures():
+    cfg = {"gates": {"require_boot": False, "block_critical_security": False}}
+    gate = next(g for g in evaluate_gates(
+        [_task("T1", True), _task("T2", False)], [], [], cfg)
+        if g.name == "core_tasks")
+    assert not gate.passed
+    assert "T2" in gate.reason
+
+
+def test_replay_does_not_invent_a_boot_failure():
+    """A trace without a boot section is an absent record, not a failed boot."""
+    from evivibe.runners.replay import ReplayRunner
+    _results, ev = ReplayRunner({}).run(
+        None, [{"task_id": "T1", "name": "t", "category": "core",
+                "steps": []}])
+    assert not any(e.payload.get("boot_ok") is False for e in ev)
+
+    _results, ev = ReplayRunner({"boot": {"ok": False}}).run(
+        None, [{"task_id": "T1", "name": "t", "category": "core",
+                "steps": []}])
+    assert any(e.payload.get("boot_ok") is False for e in ev)
+
+
 def test_persistence_gate_optional():
     cfg = {"gates": {"require_persistence": True, "require_boot": False,
                      "block_critical_security": False}}

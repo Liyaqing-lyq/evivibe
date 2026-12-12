@@ -590,15 +590,21 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
             "fail_impact": "这一项未通过，按规则总分直接记 0。",
             "action": "按报告中对应条目补齐材料并重新评测。",
         })
+        reason = _text(g, "reason")
+        unobserved = passed and "未观测" in reason
         gates.append({
             "name": name,
             "label": _GATE_LABELS.get(name, name),
             "passed": passed,
-            "reason": _text(g, "reason"),
+            "reason": reason,
             "explain": t["explain"],
-            "impact": t["pass_impact"] if passed else t["fail_impact"],
-            "action": ("保持现状即可。" if passed
-                       else str(ge.get("fix") or t["action"])),
+            "impact": ("这一次没有拿到能核验的运行记录，按「未观测」处理："
+                       "不拦，也不当成好评。" if unobserved
+                       else (t["pass_impact"] if passed else t["fail_impact"])),
+            "action": ("想让这一项给出确定结论，补一份真实运行记录后重新评测即可。"
+                       if unobserved
+                       else ("保持现状即可。" if passed
+                             else str(ge.get("fix") or t["action"]))),
             "what": str(ge.get("what", "")),
             "raw_score": str(ge.get("raw_score", "")),
         })

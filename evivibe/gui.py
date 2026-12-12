@@ -213,10 +213,31 @@ def _import_work(filename: str, payload: bytes) -> dict:
     }
 
 
+def _has_runtime_evidence(work_dir: str) -> bool:
+    """Only a trace that actually carries records counts as runtime evidence.
+
+    An empty ``{}`` trace, a file with different field names, or a corrupt
+    JSON must not push the work into full mode and zero it for missing boot /
+    task records.  The harness format is a convention, not a requirement on
+    how an author names their start script.
+    """
+    path = os.path.join(work_dir, "runtime_trace.json")
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            trace = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(trace, dict):
+        return False
+    return any(trace.get(k) for k in
+               ("boot", "tasks", "logs", "screenshots", "dom"))
+
+
 def _should_auto_static(work_dir: str, static_only: bool) -> bool:
     """A bare source archive has no runtime evidence; don't score it as 0."""
-    return (not static_only) and not os.path.isfile(
-        os.path.join(work_dir, "runtime_trace.json"))
+    return (not static_only) and not _has_runtime_evidence(work_dir)
 
 
 def _eval_one(work_dir: str, static_only: bool = False) -> dict:
@@ -765,8 +786,7 @@ class _Handler(BaseHTTPRequestHandler):
             wdir = query.get("dir", [""])[0]
             self._json({"static_recommended":
                         bool(wdir) and os.path.isdir(wdir)
-                        and not os.path.isfile(os.path.join(wdir,
-                                                            "runtime_trace.json"))})
+                        and not _has_runtime_evidence(wdir)})
         elif path.startswith("/report/"):
             raw = path[len("/report/"):]
             name = unquote(os.path.basename(raw))

@@ -285,15 +285,16 @@ def _gate_explanations(gates: List[GateResult],
             what = ("、".join(f"{t.task_id}（{t.name or t.task_id}）"
                            for t in failed[:6]) or g.reason)
             fix = ("让这几项核心操作真正跑通，并提供对应的操作记录；"
-                   "注意：如果任务清单与作品类型不符，应先换成适配的任务清单，"
-                   "否则这条门槛本身不成立。")
+                   "只统计有实际记录的操作，没留下记录的不会算作失败。"
+                   "如果任务清单与作品类型不符，应先换成适配的任务清单。")
         elif g.name == "security":
             crit = [f.title for f in findings
                     if f.dimension == "security" and f.severity == "critical"]
             what = "、".join(crit[:4]) or g.reason
             fix = "移除或改写对应写法（例如动态执行外部输入），再重新评测。"
         elif g.name == "boot":
-            fix = "确认构建/启动命令与依赖完整，提供一次成功启动的记录。"
+            fix = ("启动记录里明确写了失败：先看日志中的报错，确认启动命令与依赖完整，"
+                   "再重新评测。只是没交启动记录不会被拦。")
         out.append({
             "gate": g.name,
             "label": labels.get(g.name, g.name),

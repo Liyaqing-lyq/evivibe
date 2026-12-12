@@ -77,6 +77,11 @@ def test_auto_static_without_runtime_trace(tmp_path):
     assert _should_auto_static(str(tmp_path), False) is True
     assert _should_auto_static(str(tmp_path), True) is False
     (tmp_path / "runtime_trace.json").write_text("{}", encoding="utf-8")
+    # An empty / differently-shaped trace carries no runtime evidence; it must
+    # not force full mode and zero the work for missing boot records.
+    assert _should_auto_static(str(tmp_path), False) is True
+    (tmp_path / "runtime_trace.json").write_text(
+        '{"boot": {"ok": true}, "tasks": []}', encoding="utf-8")
     assert _should_auto_static(str(tmp_path), False) is False
 
 
