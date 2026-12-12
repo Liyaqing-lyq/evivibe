@@ -3892,7 +3892,7 @@ if (initialHP) {
 
 def serve(base: str | None = None, port: int = 8400,
           out_dir: str | None = None, tasks: str | None = None,
-          open_browser: bool = True) -> None:
+          open_browser: bool = True, host: str = "127.0.0.1") -> None:
     base_dir = base or os.getcwd()
     if not os.path.isdir(os.path.join(base_dir, "data", "works")):
         repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -3900,8 +3900,8 @@ def serve(base: str | None = None, port: int = 8400,
             base_dir = repo
     _setup(base_dir, out_dir, tasks)
     url = f"http://127.0.0.1:{port}"
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
-    print(f"EviVibe 评测台已启动: {url}")
+    httpd = ThreadingHTTPServer((host, port), _Handler)
+    print(f"EviVibe 评测台已启动: {url} (bind {host})")
     print("作品目录: data/works/ 与 works/ · 报告输出: " +
           _STATE["out_dir"].replace("\\", "/"))
     print("关闭此窗口或按 Ctrl+C 退出。")
@@ -3920,5 +3920,8 @@ if __name__ == "__main__":
     ap.add_argument("--base", default=None, help="repository root")
     ap.add_argument("--out", default=None, help="report output dir")
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="bind address (use 0.0.0.0 for LAN/frp deployment)")
     a = ap.parse_args()
-    serve(a.base, a.port, a.out, open_browser=not a.no_browser)
+    serve(a.base, a.port, a.out, open_browser=not a.no_browser,
+          host=a.host)
