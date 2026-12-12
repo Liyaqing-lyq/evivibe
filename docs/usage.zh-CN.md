@@ -44,7 +44,7 @@ evivibe evaluate --work data\works\demo-todo --tasks data\tasks --out report
 | `report\demo-todo.json` | 机器可读完整结果（门槛、评分、缺陷、证据、配置） |
 | `report\demo-todo.md` | 人读报告：结论 → 门槛 → 任务表 → 维度分 → 证据链 |
 
-再试一个会被硬门槛拦截的坏作品（观察 exit code = 2）：
+再试一个带高风险写法的作品（观察风险项与分数如何分开给出）：
 
 ```powershell
 evivibe evaluate --work data\works\demo-clipboard --tasks data\tasks --out report
@@ -114,10 +114,10 @@ my-app\
 
 | category | 用途 |
 |---|---|
-| `core` | 核心用户任务，失败直接触发硬门槛 |
+| `core` | 核心用户任务，失败会扣低功能维度并单列为风险项 |
 | `extension` | 扩展任务，失败只扣软分 |
 | `robustness` | 异常输入（空数据/重复提交/非法字符），喂给可靠性维度 |
-| `persistence` | 刷新后数据还在，可配置为硬门槛 |
+| `persistence` | 刷新后数据还在，可配置为风险检查项 |
 
 步骤（steps）动作支持：`goto / click / fill / expect / expect_absent / reload / screenshot`。
 
@@ -194,7 +194,7 @@ evivibe evaluate --work works\my-app --tasks data\tasks --config my.json
 
 ## 7. 理解报告
 
-- **Verdict**：`ACCEPTED`（有加权分）或 `GATED`（硬门槛失败，分数为 0）
+- **Verdict**：`ACCEPTED`（正常给出加权分）或 `FLAGGED`（有需优先处理的风险项，分数照常给出）；旧报告里的 `GATED` 属于已废弃的一票否决口径
 - **Dimension scores**：每维 100 起步，扣 `严重度惩罚 × 置信度`；无发现维度记中性 85 分、置信度 0（提示"证据不足"而非"没有问题"）
 - **Findings**：每条缺陷列出严重度、维度、评审器、置信度，以及它引用的证据 ID + 内容摘要 + digest
 - **证据附录**：全部证据（任务日志/截图/DOM/静态扫描/指标/Prompt特征），可逐条核对
@@ -204,7 +204,7 @@ evivibe evaluate --work works\my-app --tasks data\tasks --config my.json
 | 问题 | 处理 |
 |---|---|
 | PowerShell 无法激活 venv | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
-| evaluate 返回码 2 | 作品被硬门槛拦截（预期行为），看报告中 FAIL 的门槛 |
-| 想让持久化成为硬门槛 | 配置 `{"gates": {"require_persistence": true}}` |
+| evaluate 返回码 2 | 报告状态为 `FLAGGED`（有需优先处理的风险项，分数照常给出），看报告中的风险检查项 |
+| 想让持久化成为风险检查项 | 配置 `{"gates": {"require_persistence": true}}` |
 | LLM 报 no API key | 设置 `OPENAI_API_KEY` 或改用 `--reviewer mock` |
 | 想看某维度为何是这个分 | 报告 §4 找该维度 finding，按证据 ID 到附录核对 payload |

@@ -108,3 +108,15 @@ def test_wait_tips_include_practice_prompt():
     assert len(d["tips"]) >= 6
     assert any(t.get("practice") for t in d["tips"])
     assert d["practice_url"]
+
+
+def test_wait_tips_do_not_advertise_retired_zeroing_rule():
+    """The bubble must describe the current risk-flag standard, not the
+    retired one-vote-veto / hard-gate zeroing rule."""
+    from evivibe import gui
+    for seed in range(len(gui._WAIT_QUESTIONS)):
+        for tip in gui._wait_tips(seed)["tips"]:
+            text = tip["q"] + tip["a"] + tip.get("tag", "")
+            assert "记为 0" not in text
+            assert "硬门槛" not in text
+            assert "0 分是怎么来的" not in text

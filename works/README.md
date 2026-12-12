@@ -45,4 +45,4 @@ evivibe evaluate --work works\my-app --tasks data\tasks --out report
 }
 ```
 
-`category` 取 `core`（核心任务，失败即触发硬门槛 G2）或 `aux`；`critical: true` 的任务失败同样拦截。
+`category` 取 `core`（核心任务，失败会扣低功能维度并单列为风险检查项）或 `aux`；`critical: true` 的任务失败同样标注为风险。

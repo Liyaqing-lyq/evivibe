@@ -91,8 +91,12 @@ def test_compiled_package_is_not_zeroed_and_has_no_borrowed_story(tmp_path):
 
     notes = client_notes.build_notes(report)
     text = notes["conclusion"] + " " + " ".join(notes["main_findings"])
+    text += " " + json.dumps(notes["findings"], ensure_ascii=False)
     assert "中文论文导入乱码" not in text
     assert "总分归零" not in text
+    # Generic examples must not borrow imagery from a different sample work.
+    assert "中文论文" not in text
+    assert "驾驶执照" not in text
     assert not notes["scope"]["probe_mode"]
     assert notes["scope"]["static_only"]
     assert any("编译后的程序包" in f["title"] for f in notes["findings"])

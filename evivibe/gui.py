@@ -469,10 +469,12 @@ def _feedback_segments() -> dict:
 
 
 _WAIT_QUESTIONS = [
-    {"q": "一个明明能跑起来的作品，为什么报告里会是 0 分？",
-     "a": "因为有几道必须先过的硬门槛：能不能启动、核心操作有没有留下记录。"
-          "没记录时系统不替它猜，会写明缺哪一项并把总分记为 0，而不是给个含糊的分数。",
-     "tag": "0 分是怎么来的"},
+    {"q": "分数偏低，是不是就被判成「不能用」了？",
+     "a": "不是。现在不会把总分一票打成 0：跑不起来、缺少运行记录这类情况，"
+          "会在对应维度扣该扣的分，再单独标成「需优先处理的风险」。"
+          "分数偏低更常见的原因是证据不够——没交源码或没留下运行记录时，"
+          "系统只能按保守口径给分；补齐之后再评一次，分数会更接近真实水平。",
+     "tag": "分数和证据"},
     {"q": "每条扣分后面都跟着一小段源码，是顺手贴上去的吗？",
      "a": "不是装饰。那条意见必须能点回它引用的那一行，逐字对不上就作废——"
           "宁可少写一条，也不写没有出处的判断。",
@@ -3131,8 +3133,8 @@ function renderCompareList() {
 // ---------- feedback segment picker ----------
 // Choose a paragraph from a saved report; every other field is derived from it.
 const FB_SEG = {works: [], segments: [], loaded: false, current: null};
-const SEG_KIND = {finding:'意见', gate:'门槛', report:'整体'};
-const SEG_KIND_LONG = {finding:'审计意见', gate:'硬门槛', report:'整体结论'};
+const SEG_KIND = {finding:'意见', gate:'风险', report:'整体'};
+const SEG_KIND_LONG = {finding:'审计意见', gate:'风险检查项', report:'整体结论'};
 
 let SEG_LOADING = null;
 function loadFeedbackSegments() {

@@ -230,7 +230,7 @@ _FINDING_RULES: List[tuple] = [
                    "识别到这个作品不是那一类后，改用针对它自身功能的运行实测探针，"
                    "不再用「没有留下操作记录」扣分。",
         "impact": "分数更能反映程序本身的真实表现，而不是作者有没有交齐说明材料。",
-        "example": "不再用考驾驶执照的题目去考一个阅读器，而是直接让它读一篇中文论文。",
+        "example": "换成按这个程序自己的功能去出题，而不是拿另一类应用的题目去套。",
         "action": "无需处理；这是评测方式的说明，可在报告的评测范围里看到具体试了哪些。",
     }),
     (("core task failed", "no recorded trace for this task"), {
@@ -294,7 +294,7 @@ _FINDING_RULES: List[tuple] = [
     (("boot failed", "boot fail", "replay:boot", "build failed"), {
         "plain": "作品没能正常启动",
         "explain": "按记录尝试打开作品时失败了。",
-        "impact": "打不开就无法验证其他任何功能，按规则总分直接记 0。",
+        "impact": "打不开就没法验证后面的功能，功能维度会明显偏低，并单独标为需优先确认的风险；总分照常给出。",
         "example": "像拿到一个打不开的盒子，里面再好也看不到。",
         "action": "按说明文件重新安装依赖并启动一次；把成功画面或日志留下。若仍失败，把报错原文交给开发。",
     }),
@@ -909,8 +909,8 @@ def render_addendum_html(notes: dict) -> str:
     p.append('<div class="cv-sec"><div class="cv-t">'
              '<span class="cv-n">5</span>风险检查项</div>')
     p.append('<p class="cv-lead" style="margin-bottom:12px">'
-             '这几项是最基本的入场要求：任何一条不满足，都会在对应维度里'
-             '扣分并被单独标出，但<b>不会再把总分记 0</b>。本次结果如下。</p>')
+             '这几项是需要优先确认的风险检查：任何一条不满足，都会在对应维度里'
+             '扣分并单独标出；分数照常给出，不会额外归零。本次结果如下。</p>')
     for g in notes["gates"]:
         mark = "✓ 通过" if g["passed"] else "✗ 未通过"
         detail = f'{mark} — {g["impact"]}'
@@ -1021,8 +1021,8 @@ def render_addendum_md(notes: dict) -> str:
           f'- 实际影响：{d["impact"]}\n'
           f'- 建议：{d["action"]}\n')
     A('\n### 5. 风险检查项\n')
-    A('这几项是最基本的入场要求，任何一条不满足，都会在对应维度里扣分'
-      '并被单独标出，但不会再把总分记 0。\n')
+    A('这几项是需要优先确认的风险检查，任何一条不满足，都会在对应维度里扣分'
+      '并单独标出；分数照常给出，不会额外归零。\n')
     for g in notes["gates"]:
         A(f'\n**{g["label"]} — {"✓ 通过" if g["passed"] else "✗ 未通过"}**\n'
           f'- 这是说：{g["explain"]}\n'

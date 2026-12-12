@@ -5492,15 +5492,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="1171" y="310" class="t-muted" font-size="9" text-anchor="middle">OpenAI 兼容接口</text>
         </g>
 
-        <g id="node-gates" data-node-id="gates" data-node-label="硬门槛" tabindex="0" role="button" aria-label="聚焦硬门槛，G1 启动 · G2 任务 · G3 安全, 架构组件" aria-pressed="false" data-node-kind="security" data-node-sublabel="G1 启动 · G2 任务 · G3 安全" data-node-context="架构组件">
-          <title>硬门槛 · G1 启动 · G2 任务 · G3 安全 · 架构组件</title>
+        <g id="node-gates" data-node-id="gates" data-node-label="风险检查" tabindex="0" role="button" aria-label="聚焦风险检查，G1 启动 · G2 任务 · G3 安全, 架构组件" aria-pressed="false" data-node-kind="security" data-node-sublabel="G1 启动 · G2 任务 · G3 安全" data-node-context="架构组件">
+          <title>风险检查 · G1 启动 · G2 任务 · G3 安全 · 架构组件</title>
           <rect x="926" y="410" width="150" height="84" rx="8" class="c-mask"/>
           <rect x="926" y="410" width="150" height="84" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(932 416) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1001" y="450" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">硬门槛</text>
+          <text data-node-label="" data-detail-anchor="" x="1001" y="450" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">风险检查</text>
         <text data-detail="context" x="1001" y="466" class="t-muted" font-size="8.7" text-anchor="middle">G1 启动 · G2 任务 · G3 安全</text>
         </g>
 
@@ -5808,14 +5808,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="card">
         <div class="card-header">
           <div class="card-dot rose"></div>
-          <h3>硬门槛（两段式协议）</h3>
+          <h3>风险检查项（不再归零）</h3>
         </div>
         <ul>
           <li>G1 启动 / 构建成功</li>
           <li>G2 核心任务通过率达阈值（默认 1.0）</li>
-          <li>G3 仅证据绑定的高危安全问题才拦截</li>
+          <li>G3 仅证据绑定的高危安全问题才标注</li>
           <li>G4 数据持久化（可选，默认关闭）</li>
-          <li>任一不过：总分直接归零，不进软评分</li>
+          <li>任一不过：对应维度扣分并单列风险，总分照常给出</li>
         </ul>
       </div>
 
