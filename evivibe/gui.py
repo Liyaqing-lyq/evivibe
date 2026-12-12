@@ -1180,8 +1180,20 @@ _PAGE = r"""<!DOCTYPE html>
   .dispute-form textarea { min-height: 68px; resize: vertical; }
   .dispute-form .row { display: flex; gap: 8px; }
   .dispute-form .row button { padding: 7px 14px; font-size: 11.5px; }
-  iframe { width: 100%; height: 620px; border: 0; border-radius: 12px;
-           margin-top: 28px; background: var(--surface); box-shadow: var(--shadow); }
+  .report-link { display: flex; align-items: center; gap: 16px; margin-top: 30px;
+    padding: 18px 20px; border-radius: 14px; text-decoration: none; color: var(--ink);
+    background: var(--surface); border: 1px solid var(--line);
+    box-shadow: var(--shadow); transition: border-color 200ms var(--ease),
+      box-shadow 200ms var(--ease), transform 200ms var(--ease); }
+  .report-link:hover { border-color: var(--brand); box-shadow: var(--glow);
+    transform: translateY(-1px); }
+  .report-link .rl-icon { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 10px;
+    display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+  .report-link .rl-icon svg { width: 19px; height: 19px; }
+  .report-link .rl-body { display: flex; flex-direction: column; gap: 2px; }
+  .report-link .rl-body b { font-size: 13.5px; font-weight: 620; }
+  .report-link .rl-body .hint { font-size: 11.5px; }
+  .report-link .rl-go { margin-left: auto; font-size: 18px; color: var(--brand); }
 
   /* ---------- practice list ---------- */
   .practice-top { display: flex; align-items: center; justify-content: space-between;
@@ -1794,9 +1806,9 @@ function toggleTheme() {
   const next = currentTheme() === 'light' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', next);
   try { localStorage.setItem('evivibe-theme', next); } catch (e) {}
-  document.querySelectorAll('#result iframe').forEach(f => {
-    const base = f.getAttribute('src').split('?')[0];
-    f.src = base + '?theme=' + next + '&v=' + Date.now();
+  document.querySelectorAll('#result .report-link').forEach(a => {
+    const base = a.getAttribute('href').split('?')[0];
+    a.href = base + '?theme=' + next;
   });
   setTimeout(moveTabIndicator, 60);
   setTimeout(moveFilterIndicator, 60);
@@ -1865,6 +1877,9 @@ function initIPDrag() {
   setPos(rect().left, rect().top);
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
+    // Let the rail buttons receive their click; dragging from a button would
+    // capture the pointer and suppress the synthetic click event.
+    if (e.target.closest('.nav-item, button, a, input, textarea')) return;
     const r = rect();
     dragging = true;
     sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
@@ -1913,11 +1928,13 @@ function jsq(s) {
 function ipActions(items) {
   return '<div class="ip-actions">' + items.map(a =>
     '<a class="ip-chip ' + (a.cls || '') + '" href="' + a.href + '"' +
+    (a.blank ? ' target="_blank" rel="noopener"' : '') +
     (a.onclick ? ' onclick="' + a.onclick + '"' : '') + '>' + a.text + '</a>').join('') + '</div>';
 }
 
 function goto(name) {
-  switchTab(name);
+  // "humanpr" is a section inside the eval view, not a standalone view.
+  switchTab(name === 'humanpr' ? 'eval' : name);
   document.querySelectorAll('.nav-item').forEach(b =>
     b.classList.toggle('active', b.dataset.nav === name));
   const map = {eval:'eval',practice:'practice',compare:'compare',
@@ -1986,7 +2003,7 @@ async function renderIPChat(r) {
       '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
     ipActions([{text:'查看完整改前 / 改后源码', href:'/compare?work=' +
       encodeURIComponent(r.work_id), cls:'primary'},
-      {text:'打开离线报告', href:r.html_url + '?theme=' + currentTheme()},
+      {text:'打开独立报告', href:r.html_url + '?theme=' + currentTheme(), blank:true},
       {text:'这条意见有误？', href:'javascript:void(0)',
        onclick:"goto('feedback');return false", cls:'ghost'}])});
   const findings = msgs.filter(m => m.kind === 'finding');
@@ -2359,7 +2376,7 @@ function showResult(r) {
   }
   res.innerHTML = '<div class="result-head" id="result-head"><span class="dot"></span>' +
     '评审结果 · <b>' + esc(r.work_id) + '</b>' +
-    '<span class="hint">下方依次是评分、门槛、缺陷清单与完整报告</span></div>' +
+    '<span class="hint">完整报告为独立 HTML 页面，点下方卡片在新标签页打开</span></div>' +
     notes.join('') +
     '<div class="scorebox"><div class="big ' + status + '">' +
     r.weighted_score + '</div><span class="badge ' + status + '">' + label +
@@ -2369,7 +2386,15 @@ function showResult(r) {
     '<div class="gates">' + gates + '</div>' +
     '<div class="dims">' + dims + '</div>' +
     (finds ? '<ul class="findings">' + finds + '</ul>' : '') +
-    '<iframe src="' + r.html_url + '?theme=' + currentTheme() + '"></iframe>';
+    '<a class="report-link" href="' + r.html_url + '?theme=' + currentTheme() +
+      '" target="_blank" rel="noopener">' +
+      '<span class="rl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>' +
+      '<path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span>' +
+      '<span class="rl-body"><b>打开完整评测报告</b>' +
+      '<span class="hint">独立 HTML 页面 · 雷达图 / 门槛 / 缺陷 / 证据链 / 客户版通俗说明</span></span>' +
+      '<span class="rl-go">↗</span></a>';
   renderIPChat(r);
   // The result block sits below the 492-row human-PR table; bring it into view.
   requestAnimationFrame(() => {
@@ -2402,9 +2427,6 @@ async function submitDispute(i) {
     r.disputes = (r.disputes || []).filter(x => x.finding_id !== f.id);
     r.disputes.push(d.dispute);
     showResult(r);
-    const frame = document.querySelector('#result iframe');
-    if (frame) frame.src = r.html_url + '?theme=' + currentTheme() +
-      '&v=' + Date.now();
   } catch (e) {
     alert('提交失败：' + e);
   } finally {
