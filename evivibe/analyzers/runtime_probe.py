@@ -298,7 +298,7 @@ def probe_work(work_dir: str, cfg: Dict,
         first = relevant[0]
         findings.append(Finding(
             dimension="reliability", severity="major",
-            title="中文内容编码未识别：实测导入出现乱码（锟斤拷 / 替换符）",
+            title="中文内容编码未识别：实测导入后正文出现乱码",
             detail=("把 GBK / 双重编码的中文论文样本（前 24 字节 %s）交给源码里的解码逻辑"
                     "实际重放，输出为「%s」中出现 %s；命中位置：%s。"
                     "代码中未发现编码声明、编码探测或 iconv/chardet 之类的回退，"

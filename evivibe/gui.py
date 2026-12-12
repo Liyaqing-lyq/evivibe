@@ -318,24 +318,31 @@ def _plain_notes(work_id: str) -> dict:
 
 
 _WAIT_QUESTIONS = [
-    {"q": "你知道「硬门槛」为什么会让一个能运行的作品直接记 0 分吗？",
-     "a": "因为评分先验证能否启动、核心任务是否完成；缺运行证据时系统宁可标「未验证」，也不猜。",
-     "tag": "评分规则"},
-    {"q": "每条扣分后面都跟着一段源码片段，猜猜是干什么用的？",
-     "a": "那叫证据绑定：意见必须能点回源码那一行，逐字校验不上就直接作废。",
-     "tag": "证据绑定"},
-    {"q": "同样一份代码，问两次 AI 给出不一样的结论，要怎么变成可复现的评测？",
-     "a": "把判分逻辑拆成确定性规则，模型只做受限子任务，并锚定 base_sha 固定输入。",
-     "tag": "可复现性"},
+    {"q": "一个明明能跑起来的作品，为什么报告里会是 0 分？",
+     "a": "因为有几道必须先过的硬门槛：能不能启动、核心操作有没有留下记录。"
+          "没记录时系统不替它猜，会写明缺哪一项并把总分记为 0，而不是给个含糊的分数。",
+     "tag": "0 分是怎么来的"},
+    {"q": "每条扣分后面都跟着一小段源码，是顺手贴上去的吗？",
+     "a": "不是装饰。那条意见必须能点回它引用的那一行，逐字对不上就作废——"
+          "宁可少写一条，也不写没有出处的判断。",
+     "tag": "意见要有出处"},
+    {"q": "同一份代码交给模型评两次，结论不一样怎么办？",
+     "a": "所以判分主体是确定性规则，模型只做圈定范围的小任务，输入版本也锁死。"
+          "这样换个时间、换台机器重跑，拿到的还是同一份结论。",
+     "tag": "结果要能复现"},
     {"q": "模型说「我有 90% 把握」，这个数字能直接当概率用吗？",
-     "a": "不能。要用人工 PR 金标准做等渗回归校准，EviVibe 把 ECE 从 0.158 降到 0.0319。",
-     "tag": "置信度校准"},
-    {"q": "评审意见写错了，用户能怎么办？",
-     "a": "点侧边栏「反馈入口」标记有误、选分类、附反证；反馈会被分诊、复核并沉淀成回归样本。",
-     "tag": "反馈闭环"},
-    {"q": "想亲手改一段有漏洞的代码吗？安全练习场有 24 道题。",
-     "a": "练习场用 AST 语义比对判定你是不是真的改写了代码，LeetCode 式确定性判分。",
-     "tag": "要不要练练题", "practice": True},
+     "a": "不能直接信。拿人工评审过的真实改动逐条对照后，发现它普遍偏自信；"
+          "把这份把握度重新映射一遍，偏差从约 0.158 降到 0.031，"
+          "它说九成把握时才真的接近九成。",
+     "tag": "把握度要校准"},
+    {"q": "要是觉得某条意见评错了，能反驳吗？",
+     "a": "能。点那条意见下面的「标记有误」，写清理由和反证；反馈会分类、复核，"
+          "确认是误报后会变成下次的回归用例，避免同一个错误再犯。",
+     "tag": "评错了怎么办"},
+    {"q": "评审还要一会儿，来改一段有漏洞的代码？",
+     "a": "练习场里放了 24 道由易到难的题。判分看的不是答案长得像不像，"
+          "而是你有没有真的把那段危险写法改掉。",
+     "tag": "练习场", "practice": True},
 ]
 
 
@@ -1999,14 +2006,14 @@ function ipActions(items) {
 
 function ipGreeting() {
   return ipMsg({tag:'评测向导在线',
-    body:'<div class="say">我是 Vibe。选一个作品点「评测」，我会先给出原始评分，' +
-      '再把每一条审计意见翻译成看得懂的话，附上可以点开的源码修改建议。</div>' +
+    body:'<div class="say">我是 Vibe。选个作品点「评测」，我先把原始评分摆出来，' +
+      '再逐条讲清哪儿扣了分、该动哪一行；想看代码可以直接点开改前 / 改后对照。</div>' +
       '<div class="sub">点我可以收起、再点开；拖动我换个位置。</div>' +
-      ipActions([{text:'查看源码对照', href:'javascript:void(0)',
+      ipActions([{text:'看看改前 / 改后', href:'javascript:void(0)',
                    onclick:"goto('compare');return false"},
-                 {text:'要不要练练题', href:'javascript:void(0)',
+                 {text:'去练习场改两行', href:'javascript:void(0)',
                   onclick:"goto('practice');return false", cls:'primary'},
-                 {text:'意见写错了？去反馈', href:'javascript:void(0)',
+                 {text:'觉得评错了？', href:'javascript:void(0)',
                   onclick:"goto('feedback');return false", cls:'ghost'}])});
 }
 
@@ -2073,18 +2080,18 @@ function waitCardHtml(tip) {
     '<div class="wait-a">' + esc(tip.a) + '</div>' +
     '<div class="wait-meta"><span>' + esc(tip.tag || '评测小知识') + '</span>' +
     '<span class="wait-bar"><i></i></span><span>下一问</span></div>' +
-    ipActions([{text:'要不要练练题 →', href:'javascript:void(0)',
+    ipActions([{text:'去练习场 →', href:'javascript:void(0)',
                 onclick:"goto('practice');return false", cls:'primary'},
-               {text:'看看源码对照', href:'javascript:void(0)',
+               {text:'看改前 / 改后', href:'javascript:void(0)',
                 onclick:"goto('compare');return false", cls:'ghost'},
-               {text:'先了解反馈机制', href:'javascript:void(0)',
+               {text:'提个反馈', href:'javascript:void(0)',
                 onclick:"goto('feedback');return false", cls:'ghost'}]) +
     '</div></div></div>';
 }
 function showWait() {
   const chat = document.getElementById('ip-chat');
-  chat.innerHTML = waitCardHtml({q:'正在逐条核对源码证据…',
-    a:'证据绑定、硬门槛、8 个维度、置信度校准会依次跑一遍，稍等一下。', tag:'审计进行中'});
+  chat.innerHTML = waitCardHtml({q:'正在一条条核对引用…',
+    a:'先把每条意见对回它指的那行代码，再按维度汇总，稍等片刻。', tag:'评审进行中'});
   fetch('/api/wait-tips?seed=' + (Date.now() % 6)).then(r => r.json()).then(d => {
     WAIT_TIPS = d.tips || []; WAIT_I = 0;
     if (!WAIT_TIPS.length) return;
@@ -2145,7 +2152,7 @@ async function renderIPChat(r) {
   if (outro) {
     html += ipMsg({tag:'下一步', body:'<div class="say">' + esc(outro.title) + '</div>' +
       '<ul>' + (outro.bullets || []).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
-      ipActions([{text:'去安全练习场练练手', href:'javascript:void(0)',
+      ipActions([{text:'动手改一道题', href:'javascript:void(0)',
                    onclick:"goto('practice');return false", cls:'primary'},
                  {text:'意见写错了？去反馈', href:'javascript:void(0)',
                   onclick:"goto('feedback');return false"}])});
