@@ -11,6 +11,7 @@ Runs a small local HTTP server; everything stays on this machine.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -79,6 +80,14 @@ def _discover_works() -> list[dict]:
     return works
 
 
+def _count_works() -> int:
+    """How many imported works are stored on disk (no cap, no auto-delete)."""
+    try:
+        return len(_discover_works())
+    except OSError:
+        return 0
+
+
 def _import_work(filename: str, payload: bytes) -> dict:
     """Extract an uploaded .zip into works/<name> and add a work.json stub.
 
@@ -95,6 +104,32 @@ def _import_work(filename: str, payload: bytes) -> dict:
         stem = time.strftime("imported-%Y%m%d-%H%M%S")
     works_root = os.path.join(_STATE["base"], "works")
     os.makedirs(works_root, exist_ok=True)
+
+    # Re-importing the same archive used to append -2, -3, ... forever.  Keep
+    # one copy per unique archive instead: the works list is a set of works,
+    # not an import history.
+    digest = hashlib.sha256(payload).hexdigest()
+    for name in sorted(os.listdir(works_root)):
+        manifest = os.path.join(works_root, name, "work.json")
+        if not os.path.isfile(manifest):
+            continue
+        try:
+            with open(manifest, encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if meta.get("import_sha256") == digest:
+            return {
+                "work_id": meta.get("work_id", name),
+                "title": meta.get("title", name),
+                "dir": os.path.join(works_root, name).replace("\\", "/"),
+                "root": "works",
+                "requirement": meta.get("requirement", ""),
+                "created_manifest": False,
+                "existing": True,
+                "work_count": _count_works(),
+            }
+
     target = os.path.join(works_root, stem)
     n = 1
     while os.path.exists(target):
@@ -148,7 +183,21 @@ def _import_work(filename: str, payload: bytes) -> dict:
             "requirement": "（请补充：这个作品要解决什么问题、有哪些功能要求和约束。"
                            "需求写得越具体，功能维度的评分越准确。）",
             "expert_labels": {"overall": 0, "dimensions": {}, "severe_defects": []},
+            "import_sha256": digest,
         }
+    else:
+        # Archive shipped its own work.json: keep it intact, just record the
+        # archive identity so a later re-import is recognised.
+        try:
+            with open(manifest, encoding="utf-8") as fh:
+                stub = json.load(fh)
+        except (OSError, ValueError):
+            stub = None
+        if not isinstance(stub, dict):
+            stub = None
+        else:
+            stub["import_sha256"] = digest
+    if stub is not None:
         with open(manifest, "w", encoding="utf-8") as fh:
             json.dump(stub, fh, ensure_ascii=False, indent=2)
 
@@ -159,6 +208,8 @@ def _import_work(filename: str, payload: bytes) -> dict:
         "root": "works",
         "requirement": "已导入 %d 个文件" % extracted,
         "created_manifest": created_manifest,
+        "existing": False,
+        "work_count": _count_works(),
     }
 
 
@@ -2804,8 +2855,13 @@ async function upload(file) {
     const d = await res.json();
     if (d.error) { statusEl.className = 'status err'; statusEl.textContent = '导入失败：' + d.error; return; }
     statusEl.className = 'status ok';
-    statusEl.textContent = '已导入「' + d.title + '」→ works/' + d.work_id +
-      (d.created_manifest ? '（已自动生成 work.json，建议先补充需求描述）' : '');
+    statusEl.textContent = d.existing
+      ? '这份源码已经导入过（' + d.title + '），没有重复创建目录；直接点它的「评测」即可'
+      : '已导入「' + d.title + '」→ works/' + d.work_id +
+        (d.created_manifest ? '（已自动生成 work.json，建议先补充需求描述）' : '');
+    if (!d.existing && Number(d.work_count) >= 30) {
+      statusEl.textContent += ' · 当前已有 ' + d.work_count + ' 份作品，建议归档不用的目录';
+    }
     if (!document.getElementById('static-only').checked) {
       const probe = await (await fetch('/api/probe?dir=' +
         encodeURIComponent(d.dir))).json();
