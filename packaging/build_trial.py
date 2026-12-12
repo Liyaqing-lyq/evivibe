@@ -25,7 +25,12 @@ ZIP_PATH = os.path.join(os.path.dirname(ROOT), "EviVibe-试用版.zip")
 
 _SKIP_DIRS = {".trash", "node_modules", ".git", "__pycache__", ".venv",
               "venv", "ocr-assets", "pdf-assets", ".pytest_cache",
-              "dist", "build", ".idea", ".vscode"}
+              "dist", "build", ".idea", ".vscode",
+              # Bundled runtime resources and a locally imported self-review
+              # package are not example works: shipping them would seed a
+              # stale copy of the docs and a misleading sample into every
+              # fresh install.
+              "bundle", "_internal", "EviVibe-Data", "EviVibe-试用版"}
 _SKIP_EXT = {".wasm", ".gz", ".mp3", ".mp4", ".pdf", ".zip", ".7z",
              ".rar", ".lockb", ".pyc"}
 _MAX_FILE = 2 * 1024 * 1024
