@@ -281,7 +281,7 @@ def _eval_one(work_dir: str, static_only: bool = False) -> dict:
         result["note"] = (
             "未找到 runtime_trace.json，已自动改用运行实测探针："
             "把中文论文样本按多种编码交给源码实际重放，并核对作品自身能力；"
-            "不再按「有没有说明书 / 截图 / 操作记录」扣分。"
+            "评分以探针得到的证据为准。"
         )
     return result
 
@@ -469,11 +469,10 @@ def _feedback_segments() -> dict:
 
 
 _WAIT_QUESTIONS = [
-    {"q": "分数偏低，是不是就被判成「不能用」了？",
-     "a": "不是。现在不会把总分一票打成 0：跑不起来、缺少运行记录这类情况，"
-          "会在对应维度扣该扣的分，再单独标成「需优先处理的风险」。"
-          "分数偏低更常见的原因是证据不够——没交源码或没留下运行记录时，"
-          "系统只能按保守口径给分；补齐之后再评一次，分数会更接近真实水平。",
+    {"q": "分数偏低，多半是哪里没做到位？",
+     "a": "常见原因是证据不够。跑不起来、缺少运行记录这类情况会在对应维度扣分，"
+          "并单独列为需优先处理的风险；分数反映的是现有证据支持到什么程度。"
+          "补齐源码或运行记录再评一次，会更接近真实水平。",
      "tag": "分数和证据"},
     {"q": "每条扣分后面都跟着一小段源码，是顺手贴上去的吗？",
      "a": "不是装饰。那条意见必须能点回它引用的那一行，逐字对不上就作废——"
@@ -2155,7 +2154,7 @@ _PAGE = r"""<!DOCTYPE html>
         <div id="fb-actions"></div>
         <div class="hint" style="margin-top:12px">确认成立的反馈会导出为回归样本
           <code>data/feedback_training.jsonl</code>，并生成
-          <code>data/feedback_insights.json</code>；原始评分不会被自动改写。</div>
+          <code>data/feedback_insights.json</code>；原始评分保留不变，反馈进入复核流程。</div>
         <button class="btn-ghost" onclick="exportFeedback()" style="margin-top:12px">导出回归样本</button>
         <span class="hint" id="fb-export-note" style="margin-left:8px"></span>
       </div>
@@ -2979,7 +2978,7 @@ function showResult(r) {
   const status = r.status === 'accepted' ? 'ok' : 'gated';
   const label = r.status === 'accepted' ? '通过评测' :
     (r.status === 'flagged' ? '有需优先处理的风险' :
-     (r.status === 'gated' ? '旧版一票否决报告' : r.status));
+     (r.status === 'gated' ? '早期评分报告' : r.status));
   let gates = r.gates.map(g =>
     '<span class="gate ' + (g.passed ? 'pass' : 'fail') + '">' +
     g.name + (g.passed ? ' 通过' : ' 需关注') + '</span>').join('');

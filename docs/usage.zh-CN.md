@@ -194,7 +194,7 @@ evivibe evaluate --work works\my-app --tasks data\tasks --config my.json
 
 ## 7. 理解报告
 
-- **Verdict**：`ACCEPTED`（正常给出加权分）或 `FLAGGED`（有需优先处理的风险项，分数照常给出）；旧报告里的 `GATED` 属于已废弃的一票否决口径
+- **Verdict**：`ACCEPTED`（正常给出加权分）、`FLAGGED`（有需优先处理的风险项）或 `GATED`（早期评分口径生成的历史报告）
 - **Dimension scores**：每维 100 起步，扣 `严重度惩罚 × 置信度`；无发现维度记中性 85 分、置信度 0（提示"证据不足"而非"没有问题"）
 - **Findings**：每条缺陷列出严重度、维度、评审器、置信度，以及它引用的证据 ID + 内容摘要 + digest
 - **证据附录**：全部证据（任务日志/截图/DOM/静态扫描/指标/Prompt特征），可逐条核对
@@ -204,7 +204,7 @@ evivibe evaluate --work works\my-app --tasks data\tasks --config my.json
 | 问题 | 处理 |
 |---|---|
 | PowerShell 无法激活 venv | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
-| evaluate 返回码 2 | 报告状态为 `FLAGGED`（有需优先处理的风险项，分数照常给出），看报告中的风险检查项 |
+| evaluate 返回码 2 | 报告状态为 `FLAGGED`（有需优先处理的风险项），看报告中的风险检查项 |
 | 想让持久化成为风险检查项 | 配置 `{"gates": {"require_persistence": true}}` |
 | LLM 报 no API key | 设置 `OPENAI_API_KEY` 或改用 `--reviewer mock` |
 | 想看某维度为何是这个分 | 报告 §4 找该维度 finding，按证据 ID 到附录核对 payload |

@@ -294,15 +294,14 @@ def _gate_explanations(gates: List[GateResult],
             fix = "移除或改写对应写法（例如动态执行外部输入），再重新评测。"
         elif g.name == "boot":
             fix = ("启动记录里明确写了失败：先看日志中的报错，确认启动命令与依赖完整，"
-                   "再重新评测。只是没交启动记录不会被拦。")
+                   "再重新评测。")
         out.append({
             "gate": g.name,
             "label": labels.get(g.name, g.name),
             "reason": g.reason,
             "what": what,
-            "why_zero": ("这类问题已经在对应维度扣分中体现，不再额外把总分归零；"
-                         "报告把它标为「需优先处理的风险」，分数照常给出，"
-                         "避免同一个问题被惩罚两次。"),
+            "why_zero": ("这类问题在对应维度扣分中体现，"
+                         "并单列为需优先处理的风险。"),
             "raw_score": f"{raw_score:.1f}",
             "fix": fix,
         })

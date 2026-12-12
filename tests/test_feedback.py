@@ -120,3 +120,6 @@ def test_wait_tips_do_not_advertise_retired_zeroing_rule():
             assert "记为 0" not in text
             assert "硬门槛" not in text
             assert "0 分是怎么来的" not in text
+            # No defensive "we changed the rule" phrasing in user-facing copy.
+            for word in ("不再", "归零", "旧版", "一票否决", "不会把总分"):
+                assert word not in text, (tip["tag"], word)

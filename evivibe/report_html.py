@@ -74,7 +74,7 @@ def render_html(report: EvaluationReport,
 
     score_color = "#1d8a5e" if report.status == "accepted" else "#d2443b"
     status_label = {"accepted": "通过评测", "flagged": "有需优先处理的风险",
-                    "gated": "旧版一票否决报告",
+                    "gated": "早期评分报告",
                     "error": "评测异常"}.get(report.status, report.status)
     status_color = {"accepted": "#1d8a5e", "flagged": "#b07a12",
                     "gated": "#d2443b",
@@ -434,7 +434,7 @@ footer{{margin-top:40px;padding-top:18px;border-top:1px solid var(--bd);color:va
 </div>
 
 {validity}
-<h2>风险检查项（不再决定总分）</h2>
+<h2>风险检查项</h2>
 <div class="gates">{gates}</div>
 
 <h2>缺陷清单 · {findings_count} 项</h2>

@@ -43,7 +43,9 @@ def test_bad_work_flagged_but_not_zeroed():
     assert report.weighted_score > 0
     assert report.raw_weighted_score > report.weighted_score
     assert report.gate_explanation
-    assert "不再" in report.gate_explanation[0]["why_zero"]
+    why = report.gate_explanation[0]["why_zero"]
+    assert "维度" in why and "风险" in why
+    assert "不再" not in why and "归零" not in why
 
 
 def test_strict_binding_still_passes_good_work():

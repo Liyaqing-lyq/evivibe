@@ -166,7 +166,7 @@ def audit_reports(report_dir: str) -> Dict[str, Any]:
         "避免把没测过的维度默认为优秀。" % (avg_cov * 100))
     if gated:
         verdict.append(
-            "有 %d 份报告带风险标注（新版不再归零）；原始加权分与逐条中文原因"
+            "有 %d 份报告带风险标注；原始加权分与逐条中文原因"
             "已保留在报告中，风险项可逐条复核。" % len(gated))
 
     return {

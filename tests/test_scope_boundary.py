@@ -97,6 +97,9 @@ def test_compiled_package_is_not_zeroed_and_has_no_borrowed_story(tmp_path):
     # Generic examples must not borrow imagery from a different sample work.
     assert "中文论文" not in text
     assert "驾驶执照" not in text
+    # Notes should state what the system does, not defend a past rule change.
+    for word in ("不再", "归零", "旧版", "一票否决", "分数照常", "不会额外"):
+        assert word not in text, word
     assert not notes["scope"]["probe_mode"]
     assert notes["scope"]["static_only"]
     assert any("编译后的程序包" in f["title"] for f in notes["findings"])
