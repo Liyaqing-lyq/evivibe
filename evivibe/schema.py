@@ -28,6 +28,7 @@ EVIDENCE_KINDS = [
     "build_log",       # build or boot log
     "runtime_log",     # application runtime log
     "runtime_probe",   # executable "try the program" probe result
+    "work_fingerprint",  # per-work source identity + real parser checks
     "human_label",     # expert / user label (ground truth)
 ]
 
@@ -95,6 +96,9 @@ class Finding:
     # S4: keep the uncalibrated value for auditability.
     confidence_raw: float = 0.0
     calibrated_confidence: float = 0.0
+    # Set by the aggregator: unbound claims are shown as unverified hints
+    # and excluded from dimension scoring.
+    evidence_bound: bool = True
 
     def __post_init__(self) -> None:
         if self.dimension not in DIMENSIONS:
@@ -190,6 +194,13 @@ class DimensionScore:
     score: float                  # 0..100
     confidence: float             # 0..1
     finding_count: int = 0
+    # Whether this score is backed by evidence actually observed for THIS
+    # work.  An unmeasured dimension keeps a neutral baseline (85) but must
+    # never be presented as if it had been tested -- that was the source of
+    # near-identical reports for structurally different submissions.
+    measured: bool = True
+    score_kind: str = "measured"   # measured | baseline (uncovered)
+    evidence_ids: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -211,6 +222,15 @@ class EvaluationReport:
     config: Dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
 
+    # --- auditability additions (default-safe for old report JSON) ---------
+    raw_weighted_score: float = 0.0   # score before any gate zeroing
+    observed_score: float = 0.0        # weighted over measured dimensions only
+    coverage: float = 0.0              # weight share of measured dimensions
+    coverage_detail: Dict[str, Any] = field(default_factory=dict)
+    gate_explanation: List[Dict[str, str]] = field(default_factory=list)
+    sample_kind: str = "submitted"     # submitted | builtin
+    discrimination: Dict[str, Any] = field(default_factory=dict)
+
     @property
     def gate_passed(self) -> bool:
         return all(g.passed for g in self.gates)
@@ -230,6 +250,13 @@ class EvaluationReport:
             "reviewers": self.reviewers,
             "config": self.config,
             "created_at": self.created_at,
+            "raw_weighted_score": round(self.raw_weighted_score, 4),
+            "observed_score": round(self.observed_score, 4),
+            "coverage": round(self.coverage, 4),
+            "coverage_detail": self.coverage_detail,
+            "gate_explanation": self.gate_explanation,
+            "sample_kind": self.sample_kind,
+            "discrimination": self.discrimination,
         }
 
     def save(self, path: str) -> None:
@@ -249,6 +276,13 @@ class EvaluationReport:
         rep.reviewers = d.get("reviewers", [])
         rep.config = d.get("config", {})
         rep.created_at = d.get("created_at", 0.0)
+        rep.raw_weighted_score = d.get("raw_weighted_score", 0.0)
+        rep.observed_score = d.get("observed_score", 0.0)
+        rep.coverage = d.get("coverage", 0.0)
+        rep.coverage_detail = d.get("coverage_detail", {})
+        rep.gate_explanation = d.get("gate_explanation", [])
+        rep.sample_kind = d.get("sample_kind", "submitted")
+        rep.discrimination = d.get("discrimination", {})
         return rep
 
 

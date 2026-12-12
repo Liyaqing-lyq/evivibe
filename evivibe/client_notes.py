@@ -496,9 +496,16 @@ def _overall(report) -> dict:
     score = float(_get(report, "weighted_score", 0) or 0)
     status = str(_get(report, "status", "") or "")
     if status == "gated":
-        explain = "总分被记为 0，原因不是「做得差」，而是触发了一票否决项。"
-        impact = "按系统规则，只要有一个硬门槛没通过，其他得分再高也不计入总分。"
-        action = "先看下方「硬门槛」里哪一条没通过，只处理那一条，然后重新评测。"
+        raw = float(_get(report, "raw_weighted_score", 0) or 0)
+        exps = list(_get(report, "gate_explanation", []) or [])
+        names = "、".join(str(e.get("label", "")) for e in exps) or "硬门槛"
+        whats = "；".join(str(e.get("what", "")) for e in exps)
+        fixes = "；".join(str(e.get("fix", "")) for e in exps)
+        explain = (f"总分记为 0，不是因为「整体做得差」，而是「{names}」没通过；"
+                   f"归零前按各维度加权本来是 {raw:.1f} 分。")
+        impact = (f"没通过的具体是：{whats or '详见硬门槛'}。"
+                 "按两阶段协议，一票否决项不能用其他维度的高分抵消。")
+        action = fixes or "先看下方「硬门槛」里哪一条没通过，只处理那一条，然后重新评测。"
         status_explain = "被硬门槛拦截：暂不通过，需要先解决门槛问题。"
     elif status == "error":
         explain = "这次评测过程本身出了异常，没能正常算出结果。"
@@ -532,6 +539,13 @@ def _overall(report) -> dict:
         impact = "有较明显的短板，直接交付风险较高。"
         action = "按「主要发现」逐条补齐材料并修复，再重新评测。"
         status_explain = "未通过：需要较大幅度补正。"
+    cov = float(_get(report, "coverage", 0) or 0)
+    if status != "gated" and 0 < cov < 0.5:
+        impact += (f" 注意：本次只有 {cov * 100:.0f}% 的评分权重有实际证据，"
+                   "其余维度按保守假设计入，因此这个分数可信度有限；"
+                   "补上真实运行记录后重新评测会更准确。")
+    if str(_get(report, "sample_kind", "")) == "builtin":
+        impact += " 另外这是系统自带校准样例，按探针与任务清单构造，不参与横向排名。"
     return {
         # Keep 4 decimals: rounding to 2 first would turn 76.0515 into
         # 76.05, which formats as "76.0" and contradicts the report's "76.1".
@@ -541,8 +555,12 @@ def _overall(report) -> dict:
         "explain": explain,
         "impact": impact,
         "action": action,
-        "note": "分数由 8 个方面按不同权重合成，其中「功能完备」占的比重最大；"
-                "它不是「代码写得漂亮程度」，而是「有多少证据能证明作品好用」。",
+        "note": "分数由 8 个方面按不同权重合成；没有实际证据的维度按保守假设计入，"
+                "而不是默认给高分。它不是「代码写得漂亮程度」，而是「有多少证据能证明作品好用」。",
+        "coverage": round(float(_get(report, "coverage", 0) or 0), 4),
+        "observed_score": round(float(_get(report, "observed_score", 0) or 0), 2),
+        "raw_weighted_score": round(float(_get(report, "raw_weighted_score", 0) or 0), 2),
+        "sample_kind": str(_get(report, "sample_kind", "submitted") or ""),
     }
 
 
@@ -562,8 +580,11 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
                     "impact": impact, "action": action})
 
     gates = []
+    exp_by_gate = {str(e.get("gate", "")): e
+                   for e in (_get(report, "gate_explanation", []) or [])}
     for g in (report.gates or []):
         name = str(_get(g, "name", ""))
+        ge = exp_by_gate.get(name, {})
         passed = bool(_get(g, "passed", False))
         t = _GATE_TEXT.get(name, {
             "explain": "一项必须满足的基本要求。",
@@ -578,7 +599,10 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
             "reason": _text(g, "reason"),
             "explain": t["explain"],
             "impact": t["pass_impact"] if passed else t["fail_impact"],
-            "action": "保持现状即可。" if passed else t["action"],
+            "action": ("保持现状即可。" if passed
+                       else str(ge.get("fix") or t["action"])),
+            "what": str(ge.get("what", "")),
+            "raw_score": str(ge.get("raw_score", "")),
         })
 
     findings = []
@@ -852,8 +876,11 @@ def render_addendum_html(notes: dict) -> str:
              '不管其他方面多好，总分都会直接记 0。本次结果如下。</p>')
     for g in notes["gates"]:
         mark = "✓ 通过" if g["passed"] else "✗ 未通过"
-        p.append(_card(g["label"], "", "", g["explain"],
-                       f'{mark} — {g["impact"]}', g["action"]))
+        detail = f'{mark} — {g["impact"]}'
+        if g.get("what") and not g["passed"]:
+            detail += (f'<br>具体没通过的是：{_esc(g["what"])}'
+                       f'（归零前原始加权分 {_esc(g["raw_score"])} 分）')
+        p.append(_card(g["label"], "", "", g["explain"], detail, g["action"]))
     p.append('</div>')
 
     # 6 findings
@@ -963,7 +990,9 @@ def render_addendum_md(notes: dict) -> str:
         A(f'\n**{g["label"]} — {"✓ 通过" if g["passed"] else "✗ 未通过"}**\n'
           f'- 这是说：{g["explain"]}\n'
           f'- 实际影响：{g["impact"]}\n'
-          f'- 建议：{g["action"]}\n')
+          + (f'- 具体没通过：{g["what"]}（归零前原始加权分 {g["raw_score"]} 分）\n'
+             if g.get("what") and not g["passed"] else "")
+          + f'- 建议：{g["action"]}\n')
     A('\n### 6. 问题等级与问题清单逐条白话解释（原顺序、原等级、原文未改）\n')
     A('**问题等级**\n\n| 等级 | 什么意思 | 本次条数 |\n|---|---|---:|\n')
     for x in notes["severity_legend"]:

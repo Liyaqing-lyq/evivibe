@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple
 
 from . import config as config_mod
 from .analyzers import (code_metrics, process_features, runtime_probe,
-                        security_scan, semantic_defects)
+                        security_scan, semantic_defects, work_fingerprint)
 from .aggregate import aggregate
 from .gates import evaluate_gates
 from .io import load_runtime_trace, load_tasks, load_work
@@ -66,7 +66,16 @@ def evaluate_work(
     else:
         probe_ev = []
 
-    evidence = code_ev + sec_ev + sem_ev + probe_ev + [proc_ev] + task_ev
+    # Per-work identity + real parser checks.  A shared rule set applied to
+    # every submission otherwise yields identical scores for different works.
+    if cfg.get("modalities", {}).get("work_fingerprint", True):
+        fp_ev, fp_fd = work_fingerprint.fingerprint(work_dir, cfg)
+        analyzer_findings += fp_fd
+    else:
+        fp_ev = []
+
+    evidence = (code_ev + sec_ev + sem_ev + probe_ev + fp_ev
+                + [proc_ev] + task_ev)
 
     # ---- reviewer ensemble -------------------------------------------------------
     ctx = ReviewContext(work=work, evidence=evidence,

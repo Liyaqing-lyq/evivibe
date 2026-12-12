@@ -87,7 +87,8 @@ def render_html(report: EvaluationReport,
         status_label=status_label,
         status_color=status_color,
         radar=radar,
-        dim_rows=_dim_rows_html(dims),
+        dim_rows=_dim_rows_html(dims, report),
+        validity=_validity_html(report),
         gates=gates,
         findings=findings,
         findings_count=len(report.findings),
@@ -150,18 +151,69 @@ def _radar_svg(dims: Dict[str, float]) -> str:
             f'role="img" aria-label="八维质量雷达图">{rings}{spokes}{data}{labs}</svg>')
 
 
-def _dim_rows_html(dims: Dict[str, float]) -> str:
+def _dim_rows_html(dims: Dict[str, float], report) -> str:
     rows = []
     for key, label in _DIM_LABELS.items():
         v = dims.get(key, 0.0)
-        color = ("#1d8a5e" if v >= 75 else "#9a6b12" if v >= 50
-                 else "#d2443b")
+        ds = (report.dimension_scores or {}).get(key)
+        kind = getattr(ds, "score_kind", "measured") if ds else "baseline"
+        if kind == "baseline":
+            color, tag = "#9b9ba1", '<span class="uncov">未覆盖</span>'
+        elif kind == "material":
+            color = ("#1d8a5e" if v >= 75 else "#9a6b12" if v >= 50
+                     else "#d2443b")
+            tag = '<span class="mat">材料证据</span>'
+        else:
+            color = ("#1d8a5e" if v >= 75 else "#9a6b12" if v >= 50
+                     else "#d2443b")
+            tag = '<span class="meas">实测</span>'
         rows.append(
-            f'<tr><td class="dl">{label}</td>'
+            f'<tr><td class="dl">{label}{tag}</td>'
             f'<td class="dv" style="color:{color}">{v:.1f}</td>'
             f'<td class="dbar"><div class="bar"><div class="bar-fill" '
             f'style="width:{v:.1f}%;background:{color}"></div></div></td></tr>')
     return "".join(rows)
+
+
+def _validity_html(report) -> str:
+    """Make the score's provenance explicit instead of pretending 8/8 were tested."""
+    cov = float(getattr(report, "coverage", 0) or 0)
+    detail = getattr(report, "coverage_detail", {}) or {}
+    if not detail and cov == 0:
+        return ('<div class="validity"><div class="vrow">'
+                '这是历史报告，生成于「证据覆盖率」口径引入之前；源作品目录已不在，'
+                '保留原始评测结果，未重新计算分数。</div></div>')
+    obs = float(getattr(report, "observed_score", 0) or 0)
+    raw = float(getattr(report, "raw_weighted_score", 0) or 0)
+    prior = detail.get("unknown_dimension_prior", 70)
+    measured = detail.get("measured_dimensions", [])
+    uncovered = detail.get("uncovered_dimensions", [])
+    fmt = detail.get("score_formula",
+                     f"{cov:.2f}×实测分 + {1 - cov:.2f}×未观测保守分 {prior}")
+    lines = [
+        f'<div class="vrow"><b>证据覆盖率</b> {cov * 100:.0f}% '
+        f'（{len(measured)}/8 个维度有证据，'
+        f'其中 {detail.get("behavioural_coverage", 0) * 100:.0f}% 的权重来自真实运行/交互证据）</div>',
+        f'<div class="vrow"><b>实测维度分</b> {obs:.1f} · '
+        f'<b>归零前原始分</b> {raw:.1f} · '
+        f'<b>本次总分口径</b> {html.escape(str(fmt))}</div>',
+    ]
+    if uncovered:
+        lines.append('<div class="vrow"><b>未覆盖维度</b> '
+                     + "、".join(html.escape(_DIM_LABELS.get(d, d)) for d in uncovered)
+                     + f'：按 {prior} 分保守假设计入，不按「默认优秀」给分。</div>')
+    if getattr(report, "sample_kind", "") == "builtin":
+        lines.append('<div class="vrow warn">这是系统自带校准样例，'
+                     '按探针与任务清单构造，高分不代表泛化质量，不参与横向排名。</div>')
+
+    for e in (getattr(report, "gate_explanation", []) or []):
+        lines.append(
+            f'<div class="vexp"><b>为什么归零 · {html.escape(str(e.get("label", "")))}</b>'
+            f'<div>没通过的是：{html.escape(str(e.get("what", "")))}</div>'
+            f'<div>{html.escape(str(e.get("why_zero", "")))}'
+            f' 归零前原始分为 {html.escape(str(e.get("raw_score", "")))} 分。</div>'
+            f'<div>怎么改：{html.escape(str(e.get("fix", "")))}</div></div>')
+    return '<div class="validity">' + "".join(lines) + "</div>"
 
 
 def _gates_html(report: EvaluationReport) -> str:
@@ -332,6 +384,15 @@ th{{color:var(--mut);font-weight:500;font-size:12px}}
 .gate.pass .gs{{color:var(--ok)}}
 .gate.fail .gs{{color:var(--bad)}}
 .gr{{color:var(--mut);font-size:12px}}
+.validity{{margin-top:26px;border:1px solid var(--bd);border-radius:16px;padding:16px 18px;background:var(--soft);font-size:12.5px;line-height:1.7}}
+.vrow{{color:var(--fg);margin:2px 0}}
+.vrow b{{color:var(--mut);font-weight:500;margin-right:4px}}
+.vrow.warn{{color:#9a6b12;margin-top:8px}}
+.vexp{{margin-top:10px;padding-top:10px;border-top:1px solid var(--bd);color:var(--fg)}}
+.uncov,.mat,.meas{{font-size:10px;margin-left:6px;padding:1px 6px;border-radius:980px;border:1px solid var(--bd);color:var(--mut);font-weight:400}}
+.meas{{color:var(--ok);border-color:rgba(29,138,94,.3)}}
+html[data-theme="dark"] .meas{{color:#4ade9b}}
+html[data-theme="dark"] .meas{{border-color:rgba(74,222,155,.3)}}
 .flist{{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}}
 .finding{{border:1px solid var(--bd);border-radius:14px;padding:16px 18px;background:var(--soft)}}
 .fh{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}}
@@ -374,6 +435,7 @@ footer{{margin-top:40px;padding-top:18px;border-top:1px solid var(--bd);color:va
 </div>
 </div>
 
+{validity}
 <h2>硬门槛（任一不过则总分归零）</h2>
 <div class="gates">{gates}</div>
 

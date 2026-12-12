@@ -10,7 +10,11 @@ This module implements the core of the evaluation method:
 
 2. **Severity-penalty scoring** -- each dimension starts at 100; every bound
    finding subtracts ``severity_penalty[severity] * confidence`` (clamped at 0)
-   so that confident, evidence-backed findings dominate the score.
+   so that confident, evidence-backed findings dominate the score.  Unbound
+   claims are retained as explicitly labelled unverified hints but cannot
+   move a score: otherwise a "no recorded trace" placeholder written by a
+   rule engine would punish a work that was never actually exercised, which
+   is how structurally different submissions ended up with identical scores.
 
 3. **Confidence-weighted aggregation** -- dimension confidence reflects both
    reviewer-stated confidence and evidence coverage; the final weighted total
@@ -117,13 +121,100 @@ def apply_evidence_policy(
     return reviews
 
 
+# Which evidence kinds can actually support a claim about a dimension.
+# ``metric`` / ``prompt_trace`` / ``version_history`` are *material* evidence
+# (the author handed them in); the rest are *behavioural* evidence (the
+# system observed or executed something).  Keeping the two apart is what
+# lets a report say honestly how much of the program was really tried.
+_BEHAVIOURAL_KINDS = {
+    "task_log", "task_step", "dom", "screenshot", "runtime_log",
+    "runtime_probe", "static_scan", "build_log",
+}
+# Only these prove the program (or its key path) was actually exercised.
+# A boot stub, a static scan, a code metric or a submitted prompt log does
+# NOT: treating them as behavioural coverage is what let an untested work
+# collect 100 points in six dimensions.
+_STRONG_BEHAVIOURAL = {
+    "task_log", "task_step", "dom", "screenshot", "runtime_log",
+    "runtime_probe",
+}
+_DIM_EVIDENCE_KINDS = {
+    "functionality": {"task_log", "task_step", "dom", "runtime_log",
+                      "runtime_probe", "build_log", "work_fingerprint"},
+    "ux": {"task_log", "task_step", "dom", "screenshot"},
+    "visual": {"screenshot", "dom"},
+    "reliability": {"task_log", "runtime_log", "runtime_probe", "build_log"},
+    "security": {"static_scan", "runtime_probe", "runtime_log"},
+    "maintainability": {"metric", "static_scan", "work_fingerprint"},
+    # No probe actually measures novelty; claiming it does would be score
+    # inflation.  Left uncovered on purpose and reported as such.
+    "innovation": set(),
+    "collaboration": {"prompt_trace", "version_history", "human_label"},
+}
+
+
+def _is_strong_behavioural(e: Evidence) -> bool:
+    """Did the harness actually execute / observe the program here?
+
+    ``runtime_probe`` emits profile and task-suite-fit records as well as
+    real replay results; only replays carrying an observed output count.
+    """
+    if e.kind in {"task_log", "task_step", "dom", "screenshot", "runtime_log"}:
+        return True
+    if e.kind == "runtime_probe":
+        p = e.payload or {}
+        return (p.get("probe") == "encoding_replay"
+                and "observed" in p and "status" not in p)
+    return False
+
+
+def _dimension_coverage(reviews: List[ReviewResult],
+                          evidence: List[Evidence]) -> Dict[str, Dict]:
+    """Resolve which dimensions are backed by evidence for THIS work."""
+    ev_by_id = {e.id: e for e in evidence}
+    out: Dict[str, Dict] = {}
+    for r in reviews:
+        for f in r.findings:
+            ids = [i for i in f.evidence_ids if i in ev_by_id]
+            if not ids:
+                continue
+            d = out.setdefault(f.dimension,
+                               {"ids": set(), "kinds": set(), "strong": False})
+            d["ids"].update(ids)
+            d["kinds"].update(ev_by_id[i].kind for i in ids)
+            d["strong"] |= any(_is_strong_behavioural(ev_by_id[i]) for i in ids)
+    # Evidence that exists but produced no finding still counts as coverage:
+    # e.g. a clean security scan means security WAS examined.
+    for e in evidence:
+        for dim, kinds in _DIM_EVIDENCE_KINDS.items():
+            if e.kind in kinds:
+                d = out.setdefault(dim,
+                                   {"ids": set(), "kinds": set(), "strong": False})
+                d["ids"].add(e.id)
+                d["kinds"].add(e.kind)
+                d["strong"] |= _is_strong_behavioural(e)
+    return {k: {"ids": sorted(v["ids"]),
+                "kinds": sorted(v["kinds"]),
+                "behavioural": v["strong"],
+                "material_only": bool(v["kinds"]) and not v["strong"]}
+            for k, v in out.items()}
+
+
 def dimension_scores(
     reviews: List[ReviewResult],
     cfg: Dict,
+    evidence: List[Evidence] | None = None,
 ) -> Dict[str, DimensionScore]:
-    """Compute per-dimension scores from (already policy-filtered) reviews."""
+    """Compute per-dimension scores from (already policy-filtered) reviews.
+
+    ``evidence`` is optional so the pure-penalty contract stays intact for
+    callers/tests that only have reviews.  When supplied, each dimension is
+    tagged ``measured``/``material``/``baseline`` and gets the evidence ids
+    that justify the tag.
+    """
     penalty = cfg.get("severity_penalty", {})
     blend = float(cfg.get("aggregation", {}).get("prior_blend", 0.3))
+    coverage = _dimension_coverage(reviews, evidence) if evidence else {}
 
     per_dim: Dict[str, List[Tuple[Finding, str]]] = {}
     priors: Dict[str, List[float]] = {}
@@ -151,9 +242,69 @@ def dimension_scores(
             score = (1 - blend) * score + blend * prior
 
         conf = (total_conf / len(items)) if items else 0.5
-        scores[dim] = DimensionScore(dim, round(score, 2),
-                                     round(conf, 3), len(items))
+        cov = coverage.get(dim, {})
+        measured = bool(cov.get("kinds"))
+        kind = ("measured" if cov.get("behavioural")
+                else "material" if measured else "baseline")
+        scores[dim] = DimensionScore(
+            dim, round(score, 2), round(conf, 3), len(items),
+            measured=measured, score_kind=kind,
+            evidence_ids=cov.get("ids", []))
+    # A dimension exercised by real interaction/execution evidence but with
+    # no defect is genuinely measured (a clean run), so give it 100 with low
+    # confidence instead of letting the baseline filler claim it was untested.
+    # Only strong behavioural evidence qualifies -- a boot stub or a static
+    # scan must not light up six dimensions at once.
+    for dim, cov in coverage.items():
+        if dim not in scores and cov["behavioural"]:
+            scores[dim] = DimensionScore(
+                dim, 100.0, 0.3, 0, measured=True, score_kind="measured",
+                evidence_ids=cov["ids"])
     return scores
+
+
+def _gate_explanations(gates: List[GateResult],
+                      evidence: List[Evidence],
+                      findings: List[Finding],
+                      task_results: List[TaskResult],
+                      raw_score: float) -> List[Dict[str, str]]:
+    """Translate gate jargon into what failed, why, and what to fix."""
+    ev_by_id = {e.id: e for e in evidence}
+    labels = {"boot": "能否启动", "core_tasks": "核心操作是否都能完成",
+              "security": "有没有高危安全问题", "persistence": "数据能否保存"}
+    out: List[Dict[str, str]] = []
+    for g in gates:
+        if g.passed:
+            continue
+        ev = [ev_by_id[i] for i in g.evidence_ids if i in ev_by_id]
+        what = "; ".join(e.summary[:160] for e in ev[:4]) or g.reason
+        fix = "补齐对应运行记录后重新评测。"
+        if g.name == "core_tasks":
+            failed = [t for t in task_results
+                       if t.category == "core" and not t.success]
+            what = ("、".join(f"{t.task_id}（{t.name or t.task_id}）"
+                           for t in failed[:6]) or g.reason)
+            fix = ("让这几项核心操作真正跑通，并提供对应的操作记录；"
+                   "注意：如果任务清单与作品类型不符，应先换成适配的任务清单，"
+                   "否则这条门槛本身不成立。")
+        elif g.name == "security":
+            crit = [f.title for f in findings
+                    if f.dimension == "security" and f.severity == "critical"]
+            what = "、".join(crit[:4]) or g.reason
+            fix = "移除或改写对应写法（例如动态执行外部输入），再重新评测。"
+        elif g.name == "boot":
+            fix = "确认构建/启动命令与依赖完整，提供一次成功启动的记录。"
+        out.append({
+            "gate": g.name,
+            "label": labels.get(g.name, g.name),
+            "reason": g.reason,
+            "what": what,
+            "why_zero": ("按两阶段协议，任一硬门槛未通过时总分直接归零，"
+                         "避免用其他维度的高分把阻断性问题平均掉。"),
+            "raw_score": f"{raw_score:.1f}",
+            "fix": fix,
+        })
+    return out
 
 
 def aggregate(
@@ -168,31 +319,78 @@ def aggregate(
     """Run the full aggregation pipeline and produce the final report."""
     reviews = apply_evidence_policy(reviews, evidence, cfg)
     reviews = apply_calibration(reviews, cfg)
-    dim_scores = dimension_scores(reviews, cfg)
+    ev_ids = {e.id for e in evidence}
 
-    # Dimensions with no findings keep the neutral prior; low-evidence ones
-    # are flagged through a reduced confidence value.
+    # --- evidence-bound scoring ------------------------------------------------
+    # Only claims whose cited evidence resolves may move a score.  Unbound
+    # placeholders ("Core task failed: T1-create" with zero evidence ids)
+    # stay visible in the report but are labelled unverified; letting them
+    # deduct points at 25% confidence was the reason four unrelated works
+    # received byte-identical dimension vectors.
+    scoring_reviews = []
+    for r in reviews:
+        kept = [f for f in r.findings
+                if f.evidence_ids and all(i in ev_ids for i in f.evidence_ids)]
+        scoring_reviews.append(ReviewResult(
+            r.reviewer, kept, r.dimension_scores, r.rationale,
+            r.discarded_unbound))
+    dim_scores = dimension_scores(scoring_reviews, cfg, evidence=evidence)
+    for r in reviews:
+        for f in r.findings:
+            f.evidence_bound = bool(f.evidence_ids) and all(
+                i in ev_ids for i in f.evidence_ids)
+
     from . import DIMENSIONS  # local import to avoid cycles in tooling
     for dim in DIMENSIONS:
         if dim not in dim_scores:
-            dim_scores[dim] = DimensionScore(dim, 85.0, 0.0, 0)
+            dim_scores[dim] = DimensionScore(
+                dim, 85.0, 0.0, 0, measured=False,
+                score_kind="baseline", evidence_ids=[])
 
     weights = cfg.get("weights", {})
     wsum = sum(weights.get(d, 0.0) for d in DIMENSIONS)
     if wsum <= 0:
         wsum = 1.0
-    weighted = sum(weights.get(d, 0.0) / wsum * dim_scores[d].score
-                   for d in DIMENSIONS)
+
+    # Legacy full-dimensional score (kept for audit / before-zeroing view).
+    raw = sum(weights.get(d, 0.0) / wsum * dim_scores[d].score
+              for d in DIMENSIONS)
+    measured = [d for d in DIMENSIONS if dim_scores[d].measured]
+    behavioural = [d for d in DIMENSIONS
+                   if dim_scores[d].score_kind == "measured"]
+    mw = sum(weights.get(d, 0.0) for d in measured)
+    bw = sum(weights.get(d, 0.0) for d in behavioural)
+    observed = (sum(weights.get(d, 0.0) * dim_scores[d].score for d in measured)
+                / mw) if mw > 0 else 0.0
+    coverage = mw / wsum
+    behavioural_coverage = bw / wsum
+    # Bayesian shrinkage toward a conservative prior for dimensions we did
+    # NOT observe.  The old code filled unobserved dimensions with 85
+    # ("assume good"), which both inflated scores and made every work look
+    # alike.  70 says "untested is not evidence of quality" and is explicit
+    # in the report rather than hidden inside a constant.
+    unknown_prior = float(cfg.get("scoring", {}).get(
+        "unknown_dimension_prior", 70.0))
+    shrunk = coverage * observed + (1 - coverage) * unknown_prior
 
     gate_passed = all(g.passed for g in gates) if gates else True
     status = "accepted" if gate_passed else "gated"
 
     all_findings = [f for r in reviews for f in r.findings]
+    prefixes = cfg.get("builtin_sample_prefixes", ["demo-"])
+    sample_kind = ("builtin" if any(work_id.startswith(p) for p in prefixes)
+                   else "submitted")
+
+    import hashlib
+    signature = {d: dim_scores[d].score for d in DIMENSIONS}
+    sig_digest = hashlib.sha256(
+        json.dumps(signature, sort_keys=True).encode()).hexdigest()[:12]
+
     report = EvaluationReport(
         work_id=work_id,
         gates=gates,
         dimension_scores=dim_scores,
-        weighted_score=weighted if gate_passed else 0.0,
+        weighted_score=shrunk if gate_passed else 0.0,
         status=status,
         findings=all_findings,
         evidence=evidence,
@@ -205,5 +403,29 @@ def aggregate(
                 "calibration_scope": (cfg.get("calibration") or {}).get("scope"),
                 "evidence_snippet_required": bool(
                     (cfg.get("evidence_snippet") or {}).get("require"))},
+        raw_weighted_score=raw,
+        observed_score=observed,
+        coverage=coverage,
+        coverage_detail={
+            "measured_dimensions": measured,
+            "behavioural_dimensions": behavioural,
+            "uncovered_dimensions": [d for d in DIMENSIONS if d not in measured],
+            "behavioural_coverage": round(behavioural_coverage, 4),
+            "unknown_dimension_prior": unknown_prior,
+            "score_formula": (f"{coverage:.2f}×实测分 + "
+                             f"{1 - coverage:.2f}×未观测保守分 {unknown_prior:.0f}"),
+            "n_evidence": len(evidence),
+            "n_behavioural_evidence": sum(
+                1 for e in evidence if e.kind in _BEHAVIOURAL_KINDS),
+        },
+        gate_explanation=_gate_explanations(
+            gates, evidence, all_findings, task_results, raw),
+        sample_kind=sample_kind,
+        discrimination={
+            "dimension_signature": signature,
+            "signature_digest": sig_digest,
+            "note": ("同签名 = 不同作品得到了完全相同的维度向量，"
+                     "说明评分区分度不足；由跨报告审计接口比对。"),
+        },
     )
     return report

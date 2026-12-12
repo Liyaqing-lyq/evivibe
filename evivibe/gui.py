@@ -559,6 +559,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(_plain_notes(wid) if wid else {"messages": []})
         elif path == "/api/wait-tips":
             self._json(_wait_tips(int(query.get("seed", ["0"])[0]) or 0))
+        elif path == "/api/discrimination":
+            from .discrimination import audit_reports
+            self._json(audit_reports(
+                os.path.join(_STATE["base"], "evivibe-gui-output")))
         elif path == "/api/feedback":
             store = feedback_mod.FeedbackStore(
                 feedback_mod.default_path(_STATE["base"]))
@@ -1678,6 +1682,17 @@ _PAGE = r"""<!DOCTYPE html>
 
   <div class="cards" id="cards"><div class="hint">正在扫描作品目录…</div></div>
 
+  <section class="hp" id="validity-card">
+    <div class="hp-head">
+      <div>
+        <h2>评测效度自检</h2>
+        <p class="hint" id="vld-sub">正在扫描已生成的报告…</p>
+      </div>
+      <span class="hp-count" id="vld-count"></span>
+    </div>
+    <div id="vld-body"></div>
+  </section>
+
   <section class="hp" id="hp">
     <div class="hp-head">
       <div>
@@ -2187,6 +2202,56 @@ async function loadWorks() {
     btn.onclick = () => runEval(w, btn);
     el.appendChild(c);
     i++;
+  }
+}
+
+// ---------- cross-report validity self-check ----------
+async function loadValidity() {
+  const sub = document.getElementById('vld-sub');
+  const body = document.getElementById('vld-body');
+  try {
+    const res = await fetch('/api/discrimination', {cache: 'no-store'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    sub.textContent = '对已生成的 ' + d.n_reports + ' 份报告做区分度、内置样例与门槛归零审计 · 纯确定性统计';
+    document.getElementById('vld-count').textContent =
+      '平均覆盖率 ' + Math.round((d.mean_coverage || 0) * 100) + '% · 雷同占比 ' +
+      Math.round((d.duplicate_ratio || 0) * 100) + '%';
+    const esc = s => String(s == null ? '' : s).replace(/[&<>\x22]/g, c =>
+      ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    let h = '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">';
+    (d.verdict || []).forEach(v => {
+      h += '<div style="font-size:13px;line-height:1.7;color:var(--ink);padding:10px 14px;' +
+           'border:1px solid var(--line);border-radius:12px;background:var(--surface-2)">' + esc(v) + '</div>';
+    });
+    h += '</div>';
+    h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">' +
+      '<thead><tr style="color:var(--faint);text-align:left"><th style="padding:8px">作品</th>' +
+      '<th>总分</th><th>归零前</th><th>实测分</th><th>覆盖率</th><th>类型</th><th>签名</th></tr></thead><tbody>';
+    (d.works || []).forEach(w => {
+      h += '<tr style="border-top:1px solid var(--line);color:var(--ink)">' +
+        '<td style="padding:8px">' + esc(w.work_id) + '</td>' +
+        '<td>' + (Number(w.score) || 0).toFixed(1) + '</td>' +
+        '<td>' + (w.legacy ? '—' : (Number(w.raw_score) || 0).toFixed(1)) + '</td>' +
+        '<td>' + (w.legacy ? '—' : (Number(w.observed_score) || 0).toFixed(1)) + '</td>' +
+        '<td>' + (w.legacy ? '—' : Math.round((Number(w.coverage) || 0) * 100) + '%') + '</td>' +
+        '<td>' + (w.legacy ? '历史报告' : w.sample_kind === 'builtin' ? '内置校准样例' : '外部提交') + '</td>' +
+        '<td style="font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--faint)">' +
+        esc(w.signature) + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    (d.gated || []).forEach(g => {
+      const names = (g.failed_gates || []).map(x => x.reason || x.name).join('；');
+      h += '<div style="margin-top:12px;padding:12px 14px;border:1px solid var(--line);' +
+           'border-radius:12px;font-size:12.5px;line-height:1.7;color:var(--ink)">' +
+           '<b>' + esc(g.work) + '</b> 归零前 ' + (Number(g.raw_score) || 0).toFixed(1) +
+           ' 分；未通过：' + esc(names) +
+           ((g.explanation || []).map(e => '<div>· ' + esc(e.label) + '：' + esc(e.what) +
+             '｜怎么改：' + esc(e.fix) + '</div>').join('')) + '</div>';
+    });
+    body.innerHTML = h;
+  } catch (e) {
+    sub.textContent = '效度自检载入失败：' + e;
   }
 }
 
@@ -3183,6 +3248,7 @@ bindEditor();
 loadWorks();
 bindHumanPR();
 loadHumanPR();
+loadValidity();
 moveTabIndicator();
 document.getElementById('ip-chat').innerHTML = ipGreeting();
 window.addEventListener('resize', () => { moveTabIndicator(); moveFilterIndicator(); });
