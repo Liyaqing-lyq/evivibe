@@ -62,3 +62,27 @@ def test_security_scan_hardcoded_secret(tmp_path):
            'API_KEY = "sk-abcdefghij1234567890"\n')
     evidence, findings = scan_security(str(tmp_path))
     assert any("credential" in f.title.lower() for f in findings)
+    assert any(f.severity == "critical" for f in findings)
+
+
+def test_security_scan_test_fixture_key_is_not_critical(tmp_path):
+    _write(tmp_path, "tests/settings.test.ts",
+           '  apiKey: "test-only-not-a-real-key",\n'
+           '  apiKey: "secret-openai-key",\n')
+    evidence, findings = scan_security(str(tmp_path))
+    cred = [f for f in findings if "credential" in f.title.lower()]
+    assert cred, "fixture hits must stay visible as evidence"
+    assert all(f.severity == "minor" for f in cred)
+    assert not any(f.severity == "critical" for f in findings)
+    assert any(e.payload.get("context") == "fixture" for e in evidence)
+
+
+def test_security_scan_production_key_still_blocks(tmp_path):
+    _write(tmp_path, "tests/fake.test.ts", '  apiKey: "secret-openai-key",\n')
+    _write(tmp_path, "server/config.py",
+           'API_KEY = "sk-live-abcdefghij1234567890"\n')
+    _evidence, findings = scan_security(str(tmp_path))
+    cred = [f for f in findings if "credential" in f.title.lower()]
+    assert len(cred) == 2  # fixture group and production group are separate
+    assert any(f.severity == "critical" for f in cred)
+    assert any(f.severity == "minor" for f in cred)

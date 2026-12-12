@@ -617,8 +617,19 @@ class _Handler(BaseHTTPRequestHandler):
                         and not os.path.isfile(os.path.join(wdir,
                                                             "runtime_trace.json"))})
         elif path.startswith("/report/"):
-            name = os.path.basename(path[len("/report/"):])
+            raw = path[len("/report/"):]
+            name = unquote(os.path.basename(raw))
             report_path = os.path.join(_STATE["out_dir"], name)
+            if not os.path.isfile(report_path):
+                # BaseHTTPRequestHandler decodes the request line as latin-1;
+                # some clients send raw UTF-8 path bytes instead of %-encoding.
+                try:
+                    alt = os.path.join(_STATE["out_dir"],
+                                       os.path.basename(raw).encode("latin-1").decode("utf-8"))
+                    if os.path.isfile(alt):
+                        report_path = alt
+                except (UnicodeEncodeError, UnicodeDecodeError):
+                    pass
             if os.path.isfile(report_path):
                 with open(report_path, "rb") as fh:
                     self._send(200, fh.read(),
@@ -1119,7 +1130,13 @@ _PAGE = r"""<!DOCTYPE html>
     .hp-row .side { align-items: flex-start; flex-direction: row; }
   }
 
-  .result { margin-top: 52px; min-height: 160px; }
+  .result { margin-top: 52px; min-height: 160px; scroll-margin-top: 90px; }
+  .result-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+    margin: 0 0 22px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .result-head b { font-size: 17px; font-weight: 640; letter-spacing: -.01em; }
+  .result-head .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--brand);
+    box-shadow: 0 0 12px var(--brand); align-self: center; }
+  .result-head .hint { margin-left: auto; }
   .scorebox { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
               animation: viewIn 300ms var(--ease); }
   .big { font-size: 66px; font-weight: 500; line-height: 1; letter-spacing: -.045em;
@@ -1908,6 +1925,9 @@ function goto(name) {
   if (name === 'humanpr') {
     const el = document.getElementById('hp');
     if (el) el.scrollIntoView({behavior:'smooth', block:'start'});
+  } else if (name === 'eval' && window.__evivibeResult) {
+    const el = document.getElementById('result-head') || document.getElementById('result');
+    if (el) el.scrollIntoView({behavior:'smooth', block:'start'});
   } else {
     window.scrollTo({top:0, behavior:'smooth'});
   }
@@ -2337,7 +2357,10 @@ function showResult(r) {
     notes.push('<div class="hint">静态体检：仅分析代码，'
       + '没有验证启动与运行行为，此分数仅供参考，不作为正式评测结论。</div>');
   }
-  res.innerHTML = notes.join('') +
+  res.innerHTML = '<div class="result-head" id="result-head"><span class="dot"></span>' +
+    '评审结果 · <b>' + esc(r.work_id) + '</b>' +
+    '<span class="hint">下方依次是评分、门槛、缺陷清单与完整报告</span></div>' +
+    notes.join('') +
     '<div class="scorebox"><div class="big ' + status + '">' +
     r.weighted_score + '</div><span class="badge ' + status + '">' + label +
     '</span><span class="hint">缺陷 ' + r.findings.length + ' 条' +
@@ -2348,6 +2371,11 @@ function showResult(r) {
     (finds ? '<ul class="findings">' + finds + '</ul>' : '') +
     '<iframe src="' + r.html_url + '?theme=' + currentTheme() + '"></iframe>';
   renderIPChat(r);
+  // The result block sits below the 492-row human-PR table; bring it into view.
+  requestAnimationFrame(() => {
+    const el = document.getElementById('result-head');
+    if (el) el.scrollIntoView({behavior:'smooth', block:'start'});
+  });
 }
 
 function toggleDispute(i) {

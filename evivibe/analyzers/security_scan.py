@@ -65,6 +65,29 @@ _COMPILED = [(pid, re.compile(rx), sev, title)
              for pid, rx, sev, title, _langs in PATTERNS]
 _PAT_LANGS = {pid: langs for pid, _rx, _sev, _t, langs in PATTERNS}
 
+# Test fixtures routinely contain fake keys ("test-only-not-a-real-key").
+# Treating those as production credentials creates a false-positive critical
+# finding that zeroes the whole score through the security gate. Keep the hit
+# visible, but downgrade it to informational instead of deleting the evidence.
+_TEST_DIRS = {"tests", "test", "__tests__", "spec", "specs",
+             "fixtures", "mocks", "__mocks__", "testdata"}
+_TEST_NAME = re.compile(r"(^|[._-])(test|spec|fixture|mock)([._-]|$)")
+_PLACEHOLDER = re.compile(
+    r"(?i)(test[-_]?only|not[-_]?a[-_]?real|placeholder|example[-_]?key|"
+    r"dummy|fake[-_]?key|changeme|must[-_]?not[-_]?leak|your[-_]?api[-_]?key|"
+    r"sample[-_]?key|xxx)")
+_SECRET_VALUE = re.compile(r"[\"']([^\"']+)[\"']")
+
+
+def _secret_key_context(rel: str, line: str) -> str:
+    """Distinguish a production credential from a test fixture / placeholder."""
+    parts = {p.lower() for p in rel.replace("\\", "/").split("/")}
+    name = os.path.basename(rel).lower()
+    is_test = bool(parts & _TEST_DIRS) or bool(_TEST_NAME.search(name))
+    m = _SECRET_VALUE.search(line)
+    value = m.group(1) if m else ""
+    return "fixture" if (is_test or _PLACEHOLDER.search(value)) else "production"
+
 
 def scan_security(work_path: str,
                   cfg: Dict | None = None) -> Tuple[List[Evidence], List[Finding]]:
@@ -93,25 +116,31 @@ def scan_security(work_path: str,
                             if langs != {"any"} and lang not in langs:
                                 continue
                             if rx.search(line):
+                                rel = os.path.relpath(path, work_path)
+                                context = (_secret_key_context(rel, stripped)
+                                           if pid == "secret-key" else "production")
                                 hits.append({
-                                    "pattern": pid, "file":
-                                        os.path.relpath(path, work_path),
+                                    "pattern": pid, "file": rel,
                                     "line": lineno,
-                                    "severity": sev,
+                                    "severity": ("minor" if context == "fixture"
+                                                 else sev),
+                                    "context": context,
                                     "title": title,
                                     "excerpt": stripped[:160],
                                 })
             except OSError:
                 continue
 
-    # Aggregate per pattern into one evidence + one finding.
-    by_pattern: Dict[str, List[Dict]] = {}
+    # Aggregate per (pattern, effective severity) so fixture hits stay visible
+    # without being merged into a production-critical finding.
+    by_pattern: Dict[Tuple[str, str], List[Dict]] = {}
     for h in hits:
-        by_pattern.setdefault(h["pattern"], []).append(h)
+        by_pattern.setdefault((h["pattern"], h["severity"]), []).append(h)
 
-    for pid, group in sorted(by_pattern.items()):
-        sev = group[0]["severity"]
+    for (pid, sev), group in sorted(by_pattern.items()):
         title = group[0]["title"]
+        if pid == "secret-key" and sev == "minor":
+            title += " (test fixture / placeholder)"
         locations = [f"{h['file']}:{h['line']}" for h in group]
         ev = Evidence(
             kind="static_scan", source="security_scan",
@@ -119,6 +148,7 @@ def scan_security(work_path: str,
                     f"{', '.join(locations[:3])}"
                     + (" …" if len(locations) > 3 else ""),
             payload={"pattern": pid, "severity": sev,
+                     "context": group[0]["context"],
                      "locations": locations,
                      "excerpts": [h["excerpt"] for h in group[:5]]})
         evidence.append(ev)
