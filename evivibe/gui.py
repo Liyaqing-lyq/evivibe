@@ -498,6 +498,10 @@ def _compare_data(case_id: str = "", work_id: str = "") -> dict:
 
 class _Handler(BaseHTTPRequestHandler):
 
+    # HTTP/1.1 lets the client wait for "100 Continue" before streaming a
+    # large body, so an early error reply cannot reset an upload mid-flight.
+    protocol_version = "HTTP/1.1"
+
     # ---- helpers -------------------------------------------------------
     def _send(self, code: int, body: bytes, ctype: str) -> None:
         self.send_response(code)
@@ -796,13 +800,29 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
-            self._json({"error": "bad request"}, 400)
-            return
-        if length <= 0 or length > _MAX_UPLOAD:
-            self._json({"error": "文件为空或超过 80 MB"}, 400)
-            return
+            length = 0
         filename = unquote(self.headers.get("X-Filename", "upload.zip"))
-        payload = self.rfile.read(length)
+
+        # Always consume the whole request body before replying. Replying while
+        # the browser is still streaming makes Chrome/Edge abort with
+        # "TypeError: Failed to fetch" and hides the real error message.
+        too_large = length > _MAX_UPLOAD
+        payload = b""
+        if 0 < length <= _MAX_UPLOAD:
+            payload = self.rfile.read(length)
+        elif too_large:
+            remaining = length
+            chunk = b""
+            while remaining > 0:
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            self._json({"error": "压缩包超过 80 MB 限制，请删掉依赖目录后重新压缩"}, 400)
+            return
+        if not payload:
+            self._json({"error": "文件为空或请求体读取失败"}, 400)
+            return
         try:
             info = _import_work(filename, payload)
         except ValueError as exc:
@@ -810,6 +830,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         except OSError as exc:
             self._json({"error": f"写入失败: {exc}"}, 500)
+            return
+        except Exception as exc:  # never drop the connection without a JSON reply
+            self._json({"error": f"导入失败: {type(exc).__name__}: {exc}"}, 500)
             return
         self._json(info)
 
@@ -2574,14 +2597,38 @@ async function upload(file) {
     statusEl.textContent = '请上传 .zip 压缩包（文件夹右键 → 压缩为 zip）';
     return;
   }
+  const MAX = 80 * 1024 * 1024;
+  const mb = (file.size / 1048576).toFixed(1);
+  if (file.size > MAX) {
+    statusEl.className = 'status err';
+    statusEl.textContent = '文件 ' + mb + ' MB 超过 80 MB 上限；请删掉 node_modules / .git / 依赖目录后重新压缩';
+    return;
+  }
   statusEl.className = 'status';
-  statusEl.textContent = '正在上传 ' + file.name + ' …';
+  statusEl.textContent = '正在上传 ' + file.name + '（' + mb + ' MB）…';
+  let res = null;
+  // One retry covers the window where the local launcher restarts the server.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetch('/api/import', {
+        method: 'POST',
+        headers: {'X-Filename': encodeURIComponent(file.name)},
+        body: file,
+      });
+      break;
+    } catch (e) {
+      if (attempt === 0) {
+        statusEl.textContent = '连接中断，正在重试…';
+        await new Promise(r => setTimeout(r, 700));
+      }
+    }
+  }
+  if (!res) {
+    statusEl.className = 'status err';
+    statusEl.textContent = '连不上本地服务：请双击桌面「EviVibe 评测台.bat」重新启动，然后刷新页面再试';
+    return;
+  }
   try {
-    const res = await fetch('/api/import', {
-      method: 'POST',
-      headers: {'X-Filename': encodeURIComponent(file.name)},
-      body: file,
-    });
     const d = await res.json();
     if (d.error) { statusEl.className = 'status err'; statusEl.textContent = '导入失败：' + d.error; return; }
     statusEl.className = 'status ok';
@@ -2602,7 +2649,7 @@ async function upload(file) {
     }
   } catch (e) {
     statusEl.className = 'status err';
-    statusEl.textContent = '上传出错：' + e;
+    statusEl.textContent = '上传出错：服务返回了无法解析的内容（' + e + '）；请重启评测台后重试';
   }
 }
 
