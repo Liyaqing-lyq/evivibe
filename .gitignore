@@ -33,7 +33,10 @@ Thumbs.db
 todos.db
 evivibe-gui-output/
 
-# Personal practice progress and user-submitted disputes
+# Personal practice progress, disputes and user feedback
 data/practice/progress.json
 data/disputes.json
 data/disputes.json.tmp
+data/feedback.json
+data/feedback_training.jsonl
+data/feedback_insights.json

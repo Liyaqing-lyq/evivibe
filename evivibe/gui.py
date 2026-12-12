@@ -22,7 +22,8 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote
 
-from . import __version__, config as config_mod, contest
+from . import (__version__, client_notes, config as config_mod, contest,
+              feedback as feedback_mod)
 from .pipeline import evaluate_and_write
 
 _EVAL_LOCK = threading.Lock()
@@ -34,6 +35,8 @@ _STATE = {
     "out_dir": None,
     "tasks": None,
 }
+_PR_SOURCES = {"data": None}          # lazily loaded 11 MB snapshot
+_PR_RECORDS = {"data": None}          # lazily loaded records index
 
 
 def _setup(base: str, out_dir: str | None, tasks: str | None) -> None:
@@ -233,6 +236,266 @@ def _refresh_report_with_disputes(work_id: str) -> None:
         return
 
 
+# ---------------------------------------------------------------------------
+# Data helpers for the IP console
+# ---------------------------------------------------------------------------
+
+def _load_pr_sources() -> dict:
+    if _PR_SOURCES["data"] is None:
+        p = os.path.join(_STATE["base"], "data", "human_pr_sources.json")
+        try:
+            with open(p, encoding="utf-8") as fh:
+                _PR_SOURCES["data"] = json.load(fh)
+        except (OSError, ValueError):
+            _PR_SOURCES["data"] = {"cases": {}}
+    return _PR_SOURCES["data"]
+
+
+def _load_pr_record_index() -> dict:
+    if _PR_RECORDS["data"] is None:
+        p = os.path.join(_STATE["base"], "data", "human_pr_records.json")
+        try:
+            with open(p, encoding="utf-8") as fh:
+                _PR_RECORDS["data"] = {
+                    r["id"]: r for r in json.load(fh).get("records", [])}
+        except (OSError, ValueError):
+            _PR_RECORDS["data"] = {}
+    return _PR_RECORDS["data"]
+
+
+def _plain_notes(work_id: str) -> dict:
+    """Plain-language notes for one evaluated work, as IP dialogue messages.
+
+    Returns an empty dict when there is no saved report yet. This is a
+    deterministic rule mapping (client_notes); no LLM is called here.
+    """
+    from .schema import EvaluationReport
+    path = os.path.join(_STATE["out_dir"], f"{work_id}.json")
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            report = EvaluationReport.from_dict(json.load(fh))
+        work_dir = ""
+        for root in ("works", os.path.join("data", "works")):
+            cand = os.path.join(_STATE["base"], root, work_id)
+            if os.path.isdir(cand):
+                work_dir = cand
+                break
+        notes = client_notes.build_notes(
+            report, background=client_notes.background_from_work(work_dir))
+        messages = []
+        messages.append({
+            "kind": "intro", "title": "这次评测说明了什么",
+            "text": notes["conclusion"],
+            "bullets": notes["main_findings"][:3],
+            "compare_url": "", "finding_id": "",
+        })
+        for f in notes["findings"]:
+            messages.append({
+                "kind": "finding", "title": f["title"],
+                "level": f["level"], "text": f["plain"],
+                "explain": f["explain"], "impact": f["impact"],
+                "example": f.get("example", ""), "action": f["action"],
+                "severity": f["severity"], "dimension": f["dimension"],
+                "finding_id": f["id"],
+                "compare_url": "/compare?work=" + quote(work_id)
+                               + "&finding=" + quote(f["id"]),
+            })
+        messages.append({
+            "kind": "outro", "title": "整体影响与下一步",
+            "text": notes["impact_summary"][0] if notes["impact_summary"] else "",
+            "bullets": notes["impact_summary"],
+            "compare_url": "", "finding_id": "",
+        })
+        return {"work_id": work_id, "title": notes["title"],
+                "messages": messages,
+                "dispute_tip": notes["dispute_tip"],
+                "counts": notes["counts"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+_WAIT_QUESTIONS = [
+    {"q": "你知道「硬门槛」为什么会让一个能运行的作品直接记 0 分吗？",
+     "a": "因为评分先验证能否启动、核心任务是否完成；缺运行证据时系统宁可标「未验证」，也不猜。",
+     "tag": "评分规则"},
+    {"q": "每条扣分后面都跟着一段源码片段，猜猜是干什么用的？",
+     "a": "那叫证据绑定：意见必须能点回源码那一行，逐字校验不上就直接作废。",
+     "tag": "证据绑定"},
+    {"q": "同样一份代码，问两次 AI 给出不一样的结论，要怎么变成可复现的评测？",
+     "a": "把判分逻辑拆成确定性规则，模型只做受限子任务，并锚定 base_sha 固定输入。",
+     "tag": "可复现性"},
+    {"q": "模型说「我有 90% 把握」，这个数字能直接当概率用吗？",
+     "a": "不能。要用人工 PR 金标准做等渗回归校准，EviVibe 把 ECE 从 0.158 降到 0.0319。",
+     "tag": "置信度校准"},
+    {"q": "评审意见写错了，用户能怎么办？",
+     "a": "点侧边栏「反馈入口」标记有误、选分类、附反证；反馈会被分诊、复核并沉淀成回归样本。",
+     "tag": "反馈闭环"},
+    {"q": "想亲手改一段有漏洞的代码吗？安全练习场有 24 道题。",
+     "a": "练习场用 AST 语义比对判定你是不是真的改写了代码，LeetCode 式确定性判分。",
+     "tag": "要不要练练题", "practice": True},
+]
+
+
+def _wait_tips(seed: int = 0) -> dict:
+    start = seed % len(_WAIT_QUESTIONS)
+    ordered = _WAIT_QUESTIONS[start:] + _WAIT_QUESTIONS[:start]
+    return {"tips": ordered, "interval_ms": 5200,
+            "practice_url": "/?tab=practice"}
+
+
+def _parse_chunk_lines(text: str) -> list[tuple[int, str]]:
+    out = []
+    for line in (text or "").splitlines():
+        head, sep, rest = line.partition("|")
+        if not sep:
+            continue
+        try:
+            n = int(head.strip())
+        except ValueError:
+            continue
+        if rest.startswith(" "):
+            rest = rest[1:]
+        out.append((n, rest))
+    return out
+
+
+def _build_file_compare(src_file: dict) -> dict:
+    """Rebuild the full before/after source within the reviewer's input scope."""
+    line_map: dict[int, str] = {}
+    ranges = []
+    for ch in src_file.get("chunks", []):
+        rows = _parse_chunk_lines(ch.get("text", ""))
+        if not rows:
+            continue
+        for n, text in rows:
+            line_map[n] = text
+        ranges.append([ch.get("start") or rows[0][0],
+                       ch.get("end") or rows[-1][0]])
+    ordered = sorted(line_map.items())
+    before = [{"n": n, "text": t} for n, t in ordered]
+
+    # Apply the human patch onto the reconstructed old source.
+    hunks = sorted(src_file.get("hunks", []),
+                   key=lambda h: h.get("old_start") or 0)
+    after_lines = list(ordered)
+    applied = 0
+    for h in hunks:
+        start = h.get("old_start") or 0
+        removed = h.get("removed") or []
+        added = h.get("added") or []
+        idx = next((i for i, (n, _) in enumerate(after_lines)
+                    if n >= start), None)
+        if idx is None:
+            continue
+        n_del = len(removed) or (h.get("old_len") or 0)
+        # Only delete when the reconstructed text matches the removed lines,
+        # otherwise keep the original and annotate the hunk as out of scope.
+        window = [t for _, t in after_lines[idx:idx + n_del]]
+        if removed and [x.rstrip() for x in window] != [
+                x.rstrip() for x in removed[:n_del]]:
+            continue
+        for _ in range(min(n_del, len(after_lines) - idx)):
+            after_lines.pop(idx)
+        for j, text in enumerate(added):
+            after_lines.insert(idx + j, (start + j, text))
+        applied += 1
+
+    after = [{"n": start + i, "text": t}
+             for i, (_, t) in enumerate(after_lines)]
+    # Unified diff rows for the side-by-side view.
+    del_set = set()
+    for h in hunks:
+        s = h.get("old_start") or 0
+        for k in range(len(h.get("removed") or [])):
+            del_set.add(s + k)
+    rows = []
+    for n, t in ordered:
+        if n in del_set:
+            rows.append({"type": "del", "n": n, "text": t})
+        else:
+            rows.append({"type": "ctx", "n": n, "text": t})
+    for h in hunks:
+        s = h.get("old_start") or 0
+        for j, t in enumerate(h.get("added") or []):
+            rows.append({"type": "add", "n": s + j, "text": t})
+    return {
+        "path": src_file.get("path", ""),
+        "is_test": bool(src_file.get("is_test")),
+        "fetch_ok": bool(src_file.get("fetch_ok")),
+        "n_lines": src_file.get("n_lines", 0),
+        "ranges": ranges,
+        "before": before, "after": after, "rows": rows,
+        "hunks_applied": applied, "n_hunks": len(hunks),
+        "n_del": sum(len(h.get("removed") or []) for h in hunks),
+        "n_add": sum(len(h.get("added") or []) for h in hunks),
+    }
+
+
+def _compare_data(case_id: str = "", work_id: str = "") -> dict:
+    """Data for the full before/after source comparison page."""
+    if case_id:
+        sources = _load_pr_sources().get("cases", {}).get(case_id)
+        if not sources:
+            return {"error": "找不到该评测记录", "status": "not_found"}
+        rec = _load_pr_record_index().get(case_id, {})
+        files = [_build_file_compare(f) for f in sources.get("files", [])]
+        return {
+            "status": "ok", "kind": "human-pr", "case_id": case_id,
+            "repo": sources.get("repo", ""), "pr": sources.get("pr"),
+            "title": sources.get("title", ""), "sha": sources.get("sha", ""),
+            "files": files, "findings": rec.get("findings", []),
+            "align": rec.get("align", {}), "scope": rec.get("scope", {}),
+            "issue_title": rec.get("issue_title", ""),
+            "issue_body": rec.get("issue_body", ""),
+        }
+    # Local work: show the real source, never fabricate a "fixed" version.
+    files = []
+    work_dir = ""
+    for root in ("works", os.path.join("data", "works")):
+        cand = os.path.join(_STATE["base"], root, work_id)
+        if os.path.isdir(cand):
+            work_dir = cand
+            break
+    if work_dir:
+        for dirpath, dirnames, filenames in os.walk(work_dir):
+            dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+            for name in sorted(filenames):
+                if not name.endswith((".py", ".js", ".jsx", ".ts", ".tsx",
+                                     ".html", ".css", ".json", ".md")):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, work_dir).replace("\\", "/")
+                try:
+                    with open(full, encoding="utf-8", errors="replace") as fh:
+                        text = fh.read()
+                except OSError:
+                    continue
+                lines = text.splitlines()[:400]
+                files.append({
+                    "path": rel, "is_test": False, "fetch_ok": True,
+                    "n_lines": len(lines), "ranges": [[1, len(lines)]],
+                    "before": [{"n": i + 1, "text": t}
+                               for i, t in enumerate(lines)],
+                    "after": [], "rows": [], "hunks_applied": 0,
+                    "n_hunks": 0, "n_del": 0, "n_add": 0,
+                })
+                if len(files) >= 20:
+                    break
+            if len(files) >= 20:
+                break
+    notes = _plain_notes(work_id)
+    return {
+        "status": "ok", "kind": "local-work", "work_id": work_id,
+        "title": notes.get("title", work_id), "files": files,
+        "findings": [], "align": {}, "scope": {},
+        "messages": notes.get("messages", []),
+        "note": "本地作品没有人工改动基准，右侧不展示「改后源码」，"
+                "以免虚构结论；左侧是真实提交的源码，右侧给出逐条修改建议。",
+    }
+
+
 class _Handler(BaseHTTPRequestHandler):
 
     # ---- helpers -------------------------------------------------------
@@ -260,9 +523,52 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/" or path.startswith("/index"):
             self._send(200, _PAGE.encode("utf-8"),
                        "text/html; charset=utf-8")
+        elif path.startswith("/assets/"):
+            name = os.path.basename(path[len("/assets/"):])
+            asset = os.path.join(os.path.dirname(__file__), "assets", name)
+            types = {".png": "image/png", ".jpg": "image/jpeg",
+                     ".svg": "image/svg+xml", ".webp": "image/webp"}
+            ext = os.path.splitext(name)[1].lower()
+            if ext in types and os.path.isfile(asset):
+                with open(asset, "rb") as fh:
+                    self._send(200, fh.read(), types[ext])
+            else:
+                self._json({"error": "asset not found"}, 404)
+        elif path == "/compare":
+            from .compare_html import render_compare_page
+            self._send(200, render_compare_page(
+                case_id=query.get("case", [""])[0],
+                work_id=query.get("work", [""])[0],
+                finding_id=query.get("finding", [""])[0],
+                theme=query.get("theme", ["dark"])[0]).encode("utf-8"),
+                "text/html; charset=utf-8")
         elif path == "/api/works":
             self._json({"works": _discover_works(),
                         "tasks": _STATE["tasks"].replace("\\", "/")})
+        elif path == "/api/compare":
+            self._json(_compare_data(
+                case_id=query.get("case", [""])[0],
+                work_id=query.get("work", [""])[0]))
+        elif path == "/api/plain-notes":
+            wid = query.get("work_id", [""])[0]
+            self._json(_plain_notes(wid) if wid else {"messages": []})
+        elif path == "/api/wait-tips":
+            self._json(_wait_tips(int(query.get("seed", ["0"])[0]) or 0))
+        elif path == "/api/feedback":
+            store = feedback_mod.FeedbackStore(
+                feedback_mod.default_path(_STATE["base"]))
+            wid = query.get("work_id", [""])[0]
+            rows = store.by_work(wid) if wid else store.all()
+            self._json({"feedback": [f.to_dict() for f in rows],
+                        "stats": store.stats(),
+                        "insights": store.insights(),
+                        "categories": feedback_mod.CATEGORIES,
+                        "status_labels": feedback_mod.STATUS_LABELS,
+                        "transitions": feedback_mod.ALLOWED_TRANSITIONS})
+        elif path == "/api/feedback/export":
+            self._json(feedback_mod.FeedbackStore(
+                feedback_mod.default_path(_STATE["base"])).export_training(
+                    feedback_mod.training_path(_STATE["base"])))
         elif path == "/api/human-pr/records":
             p = os.path.join(_STATE["base"], "data", "human_pr_records.json")
             if os.path.isfile(p):
@@ -329,6 +635,12 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/api/disputes":
             self._handle_dispute_submit()
             return
+        if self.path == "/api/feedback":
+            self._handle_feedback_submit()
+            return
+        if self.path == "/api/feedback/decide":
+            self._handle_feedback_decide()
+            return
         if self.path != "/api/evaluate":
             self._json({"error": "not found"}, 404)
             return
@@ -377,6 +689,85 @@ class _Handler(BaseHTTPRequestHandler):
         _refresh_report_with_disputes(d.work_id)
         self._json({"dispute": saved.to_dict(),
                     "summary": store.summary(d.work_id)})
+
+    def _handle_feedback_submit(self) -> None:
+        """Intake: classify, persist, and immediately expose tracking state."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, OSError):
+            self._json({"error": "请求格式不正确"}, 400)
+            return
+        work_id = str(body.get("work_id", "")).strip()
+        finding_id = str(body.get("finding_id", "")).strip()
+        if not work_id or not finding_id:
+            self._json({"error": "缺少作品或审计意见标识"}, 400)
+            return
+        reason = str(body.get("reason", ""))
+        counter = str(body.get("counter_evidence", ""))
+        category = str(body.get("category", "") or
+                       feedback_mod.auto_category(reason, counter))
+        if category not in feedback_mod.CATEGORIES:
+            category = "other"
+        store = feedback_mod.FeedbackStore(
+            feedback_mod.default_path(_STATE["base"]))
+        try:
+            fb = store.add(
+                work_id=work_id, finding_id=finding_id,
+                finding_title=str(body.get("finding_title", "")),
+                category=category, reason=reason,
+                counter_evidence=counter,
+                expected=str(body.get("expected", "")),
+                source=str(body.get("source", "gui")))
+        except ValueError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        # Auto-triage deterministic categories; 'other' waits for a human.
+        if category != "other" and fb.status == "new":
+            fb = store.triage(fb.id, category=category) or fb
+        store.write_insights(feedback_mod.insights_path(_STATE["base"]))
+        self._json({"feedback": fb.to_dict(), "stats": store.stats(),
+                    "insights": store.insights()})
+
+    def _handle_feedback_decide(self) -> None:
+        """Tracking: state transition, recategorisation and regression export."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, OSError):
+            self._json({"error": "请求格式不正确"}, 400)
+            return
+        store = feedback_mod.FeedbackStore(
+            feedback_mod.default_path(_STATE["base"]))
+        fid = str(body.get("id", ""))
+        category = str(body.get("category", ""))
+        try:
+            if category and category in feedback_mod.CATEGORIES:
+                fb = store.triage(fid, category=category,
+                                  assignee=str(body.get("assignee", "")))
+                if not fb:
+                    self._json({"error": "反馈不存在"}, 404)
+                    return
+            to = str(body.get("to", ""))
+            if to:
+                fb = store.decide(
+                    fid, to=to, note=str(body.get("note", "")),
+                    actor=str(body.get("actor", "reviewer")),
+                    assignee=str(body.get("assignee", "")),
+                    resolution=str(body.get("resolution", "")))
+                if not fb:
+                    self._json({"error": "反馈不存在或状态流转不合法"}, 400)
+                    return
+        except ValueError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        export = store.export_training(
+            feedback_mod.training_path(_STATE["base"]))
+        store.write_insights(feedback_mod.insights_path(_STATE["base"]))
+        _refresh_report_with_disputes(fb.work_id)
+        self._json({"feedback": fb.to_dict(), "stats": store.stats(),
+                    "insights": store.insights(),
+                    "regression_samples": export["n"]})
 
     def _handle_practice_submit(self) -> None:
         try:
@@ -433,47 +824,53 @@ _PAGE = r"""<!DOCTYPE html>
 <style>
   :root, html[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #0b0b0e;
-    --bg-grad: radial-gradient(1000px 480px at 50% -12%, rgba(10,132,255,.11), transparent 72%);
-    --surface: #16161a;
-    --surface-2: #202027;
-    --surface-3: #2a2a32;
-    --ink: #f5f5f7;
-    --muted: #8e8e96;
-    --faint: #6e6e78;
-    --brand: #0a84ff;
-    --brand-hover: #3b9bff;
-    --brand-soft: rgba(10,132,255,.14);
-    --line: rgba(255,255,255,.09);
-    --line-soft: rgba(255,255,255,.05);
-    --dash: rgba(255,255,255,.16);
-    --ok: #4ade9b; --bad: #ff7a6e; --warn: #e2bd6b;
-    --shadow: 0 2px 20px rgba(0,0,0,.30);
-    --shadow-hover: 0 8px 30px rgba(0,0,0,.42);
-    --header-bg: rgba(11,11,14,.72);
+    --bg: #060c18;
+    --bg-grad: radial-gradient(1100px 520px at 14% -10%, rgba(29,123,255,.19), transparent 70%),
+               radial-gradient(840px 440px at 94% 2%, rgba(57,198,255,.09), transparent 72%);
+    --surface: #0c1728;
+    --surface-2: #111f34;
+    --surface-3: #172a44;
+    --ink: #e8f4ff;
+    --muted: #8aa6c4;
+    --faint: #5f7f9e;
+    --brand: #39c6ff;
+    --brand-hover: #6fd8ff;
+    --brand-soft: rgba(57,198,255,.12);
+    --line: rgba(96,178,255,.16);
+    --line-soft: rgba(96,178,255,.08);
+    --dash: rgba(96,178,255,.30);
+    --ok: #5ee6a8; --bad: #ff7c86; --warn: #f3c674;
+    --shadow: 0 2px 22px rgba(0,0,0,.34);
+    --shadow-hover: 0 12px 38px rgba(0,0,0,.48);
+    --header-bg: rgba(6,12,24,.78);
+    --glass: blur(22px) saturate(140%);
+    --glow: 0 0 26px rgba(57,198,255,.32);
     --ease: cubic-bezier(.22,.68,.24,1);
     --spring: cubic-bezier(.2,.9,.3,1.06);
   }
   html[data-theme="light"] {
     color-scheme: light;
-    --bg: #f5f5f7;
-    --bg-grad: radial-gradient(1000px 480px at 50% -12%, rgba(0,122,255,.05), transparent 72%);
+    --bg: #eef5fc;
+    --bg-grad: radial-gradient(1000px 480px at 14% -10%, rgba(29,123,255,.12), transparent 70%),
+               radial-gradient(760px 400px at 92% 2%, rgba(57,198,255,.10), transparent 72%);
     --surface: #ffffff;
-    --surface-2: #f0f0f3;
-    --surface-3: #e6e6eb;
-    --ink: #1d1d1f;
-    --muted: #86868b;
-    --faint: #a8a8ae;
-    --brand: #007aff;
-    --brand-hover: #0062cc;
-    --brand-soft: rgba(0,122,255,.10);
-    --line: rgba(0,0,0,.10);
-    --line-soft: rgba(0,0,0,.05);
-    --dash: rgba(0,0,0,.16);
+    --surface-2: #eaf2fb;
+    --surface-3: #dde9f7;
+    --ink: #10263f;
+    --muted: #5a7590;
+    --faint: #839bb3;
+    --brand: #1279d8;
+    --brand-hover: #0a5fae;
+    --brand-soft: rgba(18,121,216,.10);
+    --line: rgba(18,84,150,.14);
+    --line-soft: rgba(18,84,150,.07);
+    --dash: rgba(18,84,150,.24);
     --ok: #2f7d5b; --bad: #b3493f; --warn: #8a6d3b;
-    --shadow: 0 2px 20px rgba(0,0,0,.06);
-    --shadow-hover: 0 8px 26px rgba(0,0,0,.10);
-    --header-bg: rgba(245,245,247,.76);
+    --shadow: 0 2px 20px rgba(18,84,150,.09);
+    --shadow-hover: 0 10px 30px rgba(18,84,150,.16);
+    --header-bg: rgba(238,245,252,.80);
+    --glass: blur(22px) saturate(140%);
+    --glow: 0 0 20px rgba(18,121,216,.18);
     --ease: cubic-bezier(.22,.68,.24,1);
     --spring: cubic-bezier(.2,.9,.3,1.06);
   }
@@ -886,20 +1283,264 @@ _PAGE = r"""<!DOCTYPE html>
     .detail-head { flex-wrap: wrap; }
     .detail-actions { margin-left: 0; }
   }
+
+  /* ================= IP design system ================= */
+  :root { --side: 0px; }
+  header { background: var(--header-bg);
+           backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+           border-bottom: 1px solid var(--line); }
+  header .bar { max-width: none; padding: 12px 34px; }
+  main { max-width: 1240px; margin: 42px auto 110px; padding: 0 34px; }
+  .brand-mark { border-radius: 15px; overflow: hidden;
+    background: linear-gradient(145deg, rgba(57,198,255,.20), rgba(29,123,255,.06));
+    border: 1px solid rgba(96,178,255,.34);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.22), var(--glow); }
+  .brand-mark::before { background: linear-gradient(135deg, rgba(255,255,255,.24), transparent 46%);
+    z-index: 2; }
+  .brand-mark img { position: relative; z-index: 1; width: 100%; height: 100%;
+    object-fit: contain; transform: scale(1.18); }
+  .tabs { display: none; }
+  .brand-name { background: linear-gradient(100deg, var(--ink) 12%, var(--brand) 92%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  html[data-theme="light"] .brand-name { background: linear-gradient(100deg, #10263f, #1279d8);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  .brand-sub { color: var(--brand); letter-spacing: .10em; text-transform: uppercase; }
+
+  /* --- IP robot avatar (pure SVG, mirrors the mascot) --- */
+  .ip-face { display: block; filter: drop-shadow(0 0 14px rgba(57,198,255,.45)); }
+  .ip-face .screen { animation: ipScreen 5.5s ease-in-out infinite; }
+  .ip-face .eye { animation: ipBlink 6s steps(1,end) infinite; transform-origin: center; }
+  @keyframes ipScreen { 0%,100% { opacity: .92 } 50% { opacity: 1 } }
+  @keyframes ipBlink { 0%,92%,100% { transform: scaleY(1) } 95% { transform: scaleY(.12) } }
+  @media (prefers-reduced-motion: reduce) {
+    .ip-face .screen, .ip-face .eye { animation: none; }
+  }
+
+  /* --- sidebar --- */
+  .ip-sidebar { position: fixed; inset: 0 auto 0 0; width: var(--side); z-index: 40;
+    display: flex; flex-direction: column; padding: 24px 16px 18px;
+    background: linear-gradient(180deg, rgba(10,22,40,.96), rgba(6,12,24,.98));
+    border-right: 1px solid var(--line); backdrop-filter: var(--glass);
+    -webkit-backdrop-filter: var(--glass); }
+  html[data-theme="light"] .ip-sidebar {
+    background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(233,243,253,.96)); }
+  .ip-sidebar::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(300px 220px at 50% 0, rgba(57,198,255,.14), transparent 72%); }
+  .sb-brand { display: flex; align-items: center; gap: 11px; padding: 0 8px 22px;
+    position: relative; z-index: 1; }
+  .sb-brand .sb-mark { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 13px;
+    display: grid; place-items: center;
+    background: linear-gradient(145deg, rgba(57,198,255,.20), rgba(29,123,255,.06));
+    border: 1px solid rgba(96,178,255,.34);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.22), var(--glow); }
+  .sb-name { font-size: 19px; font-weight: 650; letter-spacing: -.035em; line-height: 1.1; }
+  .sb-sub { font-size: 9px; color: var(--brand); letter-spacing: .13em;
+    text-transform: uppercase; margin-top: 4px; }
+  .ip-hero { position: relative; z-index: 1; margin: 0 2px 18px; padding: 16px 14px 14px;
+    border: 1px solid var(--line); border-radius: 18px;
+    background: linear-gradient(160deg, rgba(57,198,255,.10), rgba(29,123,255,.03));
+    text-align: center; overflow: hidden; }
+  .ip-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(rgba(96,178,255,.16) 1px, transparent 1px);
+    background-size: 14px 14px; opacity: .35; }
+  .ip-hero .ip-face { width: 96px; height: 96px; margin: 0 auto; position: relative; z-index: 1; }
+  .ip-hero .ip-name { font-size: 12px; font-weight: 600; margin-top: 8px; position: relative; z-index: 1; }
+  .ip-hero .ip-line { font-size: 10.5px; color: var(--muted); margin-top: 3px;
+    line-height: 1.6; position: relative; z-index: 1; }
+  .sb-label { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--faint); padding: 0 12px; margin: 8px 0 9px; position: relative; z-index: 1; }
+  .sb-nav { display: flex; flex-direction: column; gap: 3px; position: relative; z-index: 1; }
+  .nav-item { display: flex; align-items: center; gap: 11px; padding: 10px 12px;
+    border: 1px solid transparent; border-radius: 11px; background: transparent;
+    color: var(--muted); font-size: 12.5px; text-align: left; cursor: pointer;
+    transition: .22s var(--ease); font-family: inherit; }
+  .nav-item svg { width: 17px; height: 17px; flex: 0 0 auto; opacity: .85; }
+  .nav-item:hover { color: var(--ink); background: var(--brand-soft); }
+  .nav-item.active { color: var(--ink); background: var(--brand-soft);
+    border-color: rgba(96,178,255,.28); box-shadow: inset 2px 0 0 var(--brand); }
+  .nav-item .nb { margin-left: auto; font-size: 10.5px; font-variant-numeric: tabular-nums;
+    background: var(--surface-3); border-radius: 980px; padding: 2px 8px; color: var(--muted); }
+  .nav-item.active .nb { background: rgba(57,198,255,.18); color: var(--brand); }
+  .sb-foot { margin-top: auto; position: relative; z-index: 1; padding: 14px 10px 0;
+    border-top: 1px solid var(--line); }
+  .sb-status { display: flex; align-items: center; gap: 8px; font-size: 11px;
+    color: var(--muted); }
+  .sb-status .led { width: 7px; height: 7px; border-radius: 50%;
+    background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .sb-foot .mini { font-size: 10px; color: var(--faint); margin-top: 6px; line-height: 1.6; }
+
+  /* --- section shell --- */
+  .sec-head { display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 16px; margin-bottom: 18px; }
+  .sec-head h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.025em; }
+  .sec-head .sub { color: var(--muted); font-size: 12px; margin-top: 5px; }
+  .hex-tag { font-size: 10.5px; color: var(--brand); padding: 5px 11px;
+    border: 1px solid rgba(96,178,255,.32); border-radius: 6px;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    background: var(--brand-soft); letter-spacing: .04em; }
+
+  /* --- IP dialogue --- */
+  .ip-chat { display: flex; flex-direction: column; gap: 18px; }
+  .ip-msg { display: flex; gap: 13px; align-items: flex-start;
+    animation: ipIn 380ms var(--ease) both; }
+  @keyframes ipIn { from { opacity: 0; transform: translateY(9px) } to { opacity: 1; transform: none } }
+  .ip-msg .face { width: 38px; height: 38px; flex: 0 0 auto;
+    border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(145deg, rgba(57,198,255,.16), rgba(29,123,255,.05));
+    border: 1px solid var(--line); }
+  .ip-msg .face .ip-head { width: 34px; height: 34px; object-fit: contain;
+    filter: drop-shadow(0 0 7px rgba(57,198,255,.35)); }
+  .ip-bubble { flex: 1; min-width: 0; position: relative; padding: 15px 18px;
+    border: 1px solid var(--line); border-radius: 4px 16px 16px 16px;
+    background: var(--surface); box-shadow: var(--shadow); }
+  .ip-bubble::before { content: ''; position: absolute; left: -6px; top: 0;
+    width: 10px; height: 10px; background: var(--surface);
+    border-left: 1px solid var(--line); border-top: 1px solid var(--line);
+    transform: rotate(-45deg) translate(3px, 3px); }
+  .ip-bubble .who { font-size: 10.5px; color: var(--brand);
+    letter-spacing: .05em; margin-bottom: 6px; }
+  .ip-bubble .say { font-size: 13.5px; line-height: 1.85; color: var(--ink); }
+  .ip-bubble .sub { font-size: 12px; color: var(--muted); line-height: 1.8; margin-top: 8px; }
+  .ip-bubble ul { margin: 9px 0 0; padding-left: 18px; }
+  .ip-bubble li { font-size: 12.5px; color: var(--muted); line-height: 1.8; margin: 3px 0; }
+  .ip-bubble .kv { display: grid; grid-template-columns: 82px 1fr; gap: 4px 12px;
+    margin-top: 10px; font-size: 12px; }
+  .ip-bubble .kv dt { color: var(--faint); }
+  .ip-bubble .kv dd { margin: 0; color: var(--muted); }
+  .ip-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+  .ip-chip { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px;
+    border: 1px solid rgba(96,178,255,.30); border-radius: 9px;
+    background: var(--brand-soft); color: var(--brand); font-size: 11.5px;
+    cursor: pointer; transition: .2s var(--ease); text-decoration: none; }
+  .ip-chip:hover { background: rgba(57,198,255,.20); border-color: var(--brand);
+    transform: translateY(-1px); }
+  .ip-chip.primary { background: linear-gradient(135deg,#2688ff,#39c6ff);
+    color: #04101f; border-color: transparent; font-weight: 600; }
+  .ip-chip.ghost { background: transparent; color: var(--muted); border-color: var(--line); }
+  .ip-chip svg { width: 13px; height: 13px; }
+  .ip-tag { display: inline-block; font-size: 10.5px; padding: 2px 9px;
+    border-radius: 980px; background: var(--surface-2); color: var(--muted);
+    margin-left: 8px; vertical-align: 1px; }
+  .ip-tag.urgent { background: rgba(255,124,134,.13); color: var(--bad); }
+  .ip-tag.high { background: rgba(243,198,116,.13); color: var(--warn); }
+  .ip-tag.ok { background: rgba(94,230,168,.13); color: var(--ok); }
+
+  /* --- waiting interaction --- */
+  .wait-card { border: 1px solid rgba(96,178,255,.28); border-radius: 18px;
+    background: linear-gradient(150deg, rgba(57,198,255,.10), rgba(29,123,255,.02));
+    padding: 20px 22px; box-shadow: var(--glow); }
+  .wait-q { font-size: 15px; font-weight: 550; line-height: 1.7; margin: 8px 0 0; }
+  .wait-a { font-size: 12.5px; color: var(--muted); line-height: 1.85;
+    margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--brand); }
+  .wait-dots { display: inline-flex; gap: 4px; vertical-align: middle; margin-left: 5px; }
+  .wait-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--brand);
+    animation: dot 1.1s infinite ease-in-out; }
+  .wait-dots i:nth-child(2) { animation-delay: .16s }
+  .wait-dots i:nth-child(3) { animation-delay: .32s }
+  @keyframes dot { 0%,80%,100% { opacity: .28; transform: translateY(0) }
+                   40% { opacity: 1; transform: translateY(-3px) } }
+  .wait-meta { display: flex; align-items: center; gap: 12px; margin-top: 14px;
+    font-size: 11px; color: var(--faint); }
+  .wait-bar { flex: 1; height: 3px; background: var(--surface-3); border-radius: 2px; overflow: hidden; }
+  .wait-bar i { display: block; height: 100%; width: 0; background: var(--brand);
+    animation: waitFill 5.2s linear infinite; }
+  @keyframes waitFill { from { width: 0 } to { width: 100% } }
+
+  /* --- feedback view --- */
+  .fb-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; }
+  .fb-stat { border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+    background: var(--surface); }
+  .fb-stat b { display: block; font-size: 26px; font-weight: 600; letter-spacing: -.03em; }
+  .fb-stat span { font-size: 11px; color: var(--muted); }
+  .fb-cols { display: grid; grid-template-columns: 340px 1fr; gap: 18px; align-items: start; }
+  .fb-panel { border: 1px solid var(--line); border-radius: 16px; padding: 20px;
+    background: var(--surface); }
+  .fb-panel h3 { margin: 0 0 14px; font-size: 14px; font-weight: 600; }
+  .fb-field { margin-bottom: 13px; }
+  .fb-field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  .fb-field input, .fb-field select, .fb-field textarea {
+    width: 100%; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--surface-2); color: var(--ink); font: inherit; font-size: 12.5px; }
+  .fb-field textarea { min-height: 84px; resize: vertical; }
+  .fb-field input:focus, .fb-field select:focus, .fb-field textarea:focus {
+    outline: none; border-color: var(--brand); }
+  .fb-item { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px;
+    background: var(--surface); margin-bottom: 10px; }
+  .fb-item .r1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .fb-item .ttl { font-size: 13px; font-weight: 550; }
+  .fb-item .reason { font-size: 12px; color: var(--muted); line-height: 1.8; margin-top: 8px; }
+  .fb-item .meta { font-size: 10.5px; color: var(--faint); margin-top: 8px; }
+  .fb-item .ops { display: flex; gap: 7px; margin-top: 12px; flex-wrap: wrap; }
+  .fb-item .ops button { border: 1px solid var(--line); background: var(--surface-2);
+    color: var(--muted); padding: 5px 11px; border-radius: 8px; font-size: 11px;
+    cursor: pointer; font-family: inherit; }
+  .fb-item .ops button:hover { color: var(--ink); border-color: var(--brand); }
+  .fb-item .ops button.go { color: var(--ok); border-color: rgba(94,230,168,.3); }
+  .fb-item .ops button.no { color: var(--bad); border-color: rgba(255,124,134,.3); }
+  .tl { list-style: none; margin: 12px 0 0; padding: 0 0 0 14px;
+    border-left: 1px solid var(--line); }
+  .tl li { position: relative; font-size: 11px; color: var(--muted);
+    line-height: 1.7; padding: 2px 0 8px; }
+  .tl li::before { content: ''; position: absolute; left: -18px; top: 8px;
+    width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
+  .act-row { display: flex; gap: 10px; align-items: flex-start; padding: 11px 0;
+    border-bottom: 1px solid var(--line-soft); font-size: 12px; }
+  .act-row:last-child { border: 0; }
+  .act-row .pri { font-size: 10px; padding: 2px 8px; border-radius: 980px;
+    background: var(--brand-soft); color: var(--brand); flex: 0 0 auto; }
+  .act-row .tx { color: var(--muted); line-height: 1.7; }
+  /* --- detached IP subject + its function rail: one natural draggable group --- */
+  #ip-float { position: fixed; left: auto; right: 34px; top: auto; bottom: 30px;
+    width: 196px; z-index: 80; cursor: grab;
+    touch-action: none; user-select: none; -webkit-user-select: none; }
+  #ip-float.dragging { cursor: grabbing; }
+  .ip-mascot { display: block; width: 126px; height: 126px; margin: 0 auto 8px;
+    object-fit: contain; pointer-events: none;
+    filter: drop-shadow(0 8px 22px rgba(23,110,220,.42)); }
+  #ip-float .sb-nav { display: flex; flex-direction: column; gap: 2px; }
+  #ip-float .nav-item { padding: 7px 10px; font-size: 11.5px; border-radius: 9px;
+    border: 1px solid transparent; }
+  #ip-float .nav-item:hover { background: var(--brand-soft); }
+  #ip-float .nav-item.active { background: var(--brand-soft);
+    border-color: rgba(96,178,255,.24); box-shadow: inset 2px 0 0 var(--brand); }
+  #ip-float .nav-item svg { width: 15px; height: 15px; }
+  #ip-float .nb { font-size: 10px; padding: 1px 7px; }
+  #ip-float .led { display: block; width: 6px; height: 6px; border-radius: 50%;
+    margin: 10px auto 0; background: var(--ok); box-shadow: 0 0 9px var(--ok); }
+  @media (max-width: 1080px) {
+    .fb-cols { grid-template-columns: 1fr; }
+    #ip-float { width: 168px; right: 14px; bottom: 14px; }
+    .ip-mascot { width: 96px; height: 96px; }
+  }
 </style>
 </head>
 <body>
+<div id="ip-float" aria-label="Vibe · 功能入口">
+  <img class="ip-mascot" src="/assets/ip-mascot.png" alt="" draggable="false">
+  <nav class="sb-nav" id="sb-nav">
+    <button class="nav-item active" data-nav="eval" onclick="goto('eval')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      审计结果 <span class="nb" id="nb-works">—</span></button>
+    <button class="nav-item" data-nav="compare" onclick="goto('compare')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M12 3v18"/></svg>
+      源码对照 <span class="nb" id="nb-compare">492</span></button>
+    <button class="nav-item" data-nav="practice" onclick="goto('practice')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+      安全练习场 <span class="nb" id="nb-practice">24</span></button>
+    <button class="nav-item" data-nav="feedback" onclick="goto('feedback')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 8v4M12 15h.01"/></svg>
+      反馈入口 <span class="nb" id="nb-feedback">0</span></button>
+    <button class="nav-item" data-nav="humanpr" onclick="goto('humanpr')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+      人工 PR 记录 <span class="nb" id="nb-hp">492</span></button>
+  </nav>
+  <span class="led" title="本地服务运行中"></span>
+</div>
 <header>
   <div class="bar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <defs><linearGradient id="evg" x1="2" y1="4" x2="22" y2="20" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#ffffff"/><stop offset="1" stop-color="#8ec5ff"/>
-          </linearGradient></defs>
-          <path d="M2.5 12.5h3.2l2.2-6 3.3 11 3.1-7.4 2.1 3.4h4.6"
-                stroke="url(#evg)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
+        <img src="/assets/ip-mascot.png" alt="">
       </span>
       <span>
         <span class="brand-name">EviVibe</span>
@@ -972,6 +1613,8 @@ _PAGE = r"""<!DOCTYPE html>
   <div class="result" id="result">
     <div class="hint">选择作品后显示评测结果。</div>
   </div>
+
+  <section class="ip-chat" id="ip-chat" style="margin-top:34px"></section>
 </div>
 
 <div id="view-practice" class="view">
@@ -1033,6 +1676,67 @@ _PAGE = r"""<!DOCTYPE html>
     <div id="pl-result"></div>
   </div>
 </div>
+
+<div id="view-compare" class="view">
+  <div class="sec-head">
+    <div><h2>源码对照</h2>
+      <div class="sub">选一条人工 PR 记录，打开完整改前 / 改后源码对照页</div></div>
+    <span class="hex-tag">EVIDENCE · DIFF</span>
+  </div>
+  <div class="hp-tools">
+    <input id="cmp-q" type="search" placeholder="搜索仓库 / PR 号 / 标题">
+    <div class="hp-chips" id="cmp-chips">
+      <button data-hit="" class="active">全部</button>
+      <button data-hit="hit">命中人工改动</button>
+      <button data-hit="miss">未命中</button>
+    </div>
+  </div>
+  <div class="hp-list" id="cmp-list"></div>
+  <div class="hp-pager" id="cmp-pager"></div>
+</div>
+
+<div id="view-feedback" class="view">
+  <div class="sec-head">
+    <div><h2>反馈入口</h2>
+      <div class="sub">标记「这条审计意见有误」· 分类 · 复核 · 沉淀为回归样本</div></div>
+    <span class="hex-tag">CLOSED LOOP</span>
+  </div>
+  <div class="fb-grid" id="fb-stats"></div>
+  <div class="fb-cols" style="margin-top:22px">
+    <div>
+      <div class="fb-panel">
+        <h3>提交一条反馈</h3>
+        <div class="fb-field"><label>作品 / 记录标识</label>
+          <input id="fb-work" placeholder="work_id 或 case_id"></div>
+        <div class="fb-field"><label>有问题的审计意见</label>
+          <input id="fb-finding" placeholder="意见标题或 finding_id"></div>
+        <div class="fb-field"><label>问题分类</label>
+          <select id="fb-cat"></select></div>
+        <div class="fb-field"><label>哪里不对</label>
+          <textarea id="fb-reason" placeholder="例如：报告说找不到这个函数，但 utils/helper.py 第 42 行确实定义了它"></textarea></div>
+        <div class="fb-field"><label>反证 / 代码位置（可选）</label>
+          <input id="fb-counter" placeholder="文件路径、行号或证据 ID"></div>
+        <div class="fb-field"><label>你期望的结论（可选）</label>
+          <input id="fb-expected" placeholder="例如：这一条应当撤销"></div>
+        <button class="btn-main" id="fb-send" onclick="submitFeedback()" style="width:100%">提交反馈</button>
+        <div class="hint" id="fb-send-note" style="margin-top:10px"></div>
+      </div>
+      <div class="fb-panel" style="margin-top:16px">
+        <h3>长期优化线索</h3>
+        <div id="fb-actions"></div>
+        <div class="hint" style="margin-top:12px">确认成立的反馈会导出为回归样本
+          <code>data/feedback_training.jsonl</code>，并生成
+          <code>data/feedback_insights.json</code>；原始评分不会被自动改写。</div>
+        <button class="btn-ghost" onclick="exportFeedback()" style="margin-top:12px">导出回归样本</button>
+        <span class="hint" id="fb-export-note" style="margin-left:8px"></span>
+      </div>
+    </div>
+    <div class="fb-panel">
+      <h3>反馈跟踪 <span class="hint" id="fb-count"></span></h3>
+      <div id="fb-list"></div>
+    </div>
+  </div>
+</div>
 </main>
 <script>
 // ---------- theme ----------
@@ -1081,12 +1785,205 @@ function moveFilterIndicator() {
   }
 }
 function switchTab(name) {
-  document.getElementById('view-eval').classList.toggle('active', name === 'eval');
-  document.getElementById('view-practice').classList.toggle('active', name === 'practice');
+  ['eval','practice','compare','feedback'].forEach(v => {
+    const el = document.getElementById('view-' + v);
+    if (el) el.classList.toggle('active', v === name);
+  });
   document.getElementById('tab-eval').classList.toggle('active', name === 'eval');
   document.getElementById('tab-practice').classList.toggle('active', name === 'practice');
   moveTabIndicator();
   if (name === 'practice') { loadProgress(); loadChallenges(''); }
+  if (name === 'compare') renderCompareList();
+  if (name === 'feedback') loadFeedback();
+}
+
+// ---------- IP mascot + dialogue ----------
+const IP_SVG = '<img class="ip-head" src="/assets/ip-mascot.png" alt="" draggable="false">';
+
+// The mascot is a detached layer: dragging it must not touch any other content.
+function initIPDrag() {
+  const el = document.getElementById('ip-float');
+  if (!el) return;
+  const KEY = 'evivibe-ip-pos';
+  let sx = 0, sy = 0, ox = 0, oy = 0, dragging = false;
+  const rect = () => el.getBoundingClientRect();
+  const setPos = (x, y) => {
+    const r = rect();
+    const nx = Math.max(0, Math.min(window.innerWidth - r.width, x));
+    const ny = Math.max(0, Math.min(window.innerHeight - r.height, y));
+    el.style.left = nx + 'px'; el.style.top = ny + 'px';
+    el.style.right = 'auto'; el.style.bottom = 'auto';
+    return {x: nx, y: ny};
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
+      setPos(saved.x, saved.y);
+    }
+  } catch (e) {}
+  // Keep it inside the viewport on first paint and on resize.
+  setPos(rect().left, rect().top);
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const r = rect();
+    dragging = true;
+    sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
+    setPos(ox, oy);
+    el.classList.add('dragging');
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+  });
+  el.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    setPos(ox + e.clientX - sx, oy + e.clientY - sy);
+  });
+  const end = e => {
+    if (!dragging) return;
+    dragging = false;
+    el.classList.remove('dragging');
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        x: parseFloat(el.style.left), y: parseFloat(el.style.top)}));
+    } catch (err) {}
+    try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  window.addEventListener('resize', () => { if (!dragging) setPos(rect().left, rect().top); });
+}
+
+function ipMsg(opts) {
+  const who = opts.who || 'Vibe';
+  const body = opts.body || '';
+  return '<div class="ip-msg"><div class="face">' + IP_SVG + '</div>' +
+    '<div class="ip-bubble"><div class="who">' + esc(who) + (opts.tag ? ' · ' + esc(opts.tag) : '') + '</div>' +
+    body + '</div></div>';
+}
+
+function jsq(s) {
+  const BS = String.fromCharCode(92), SQ = String.fromCharCode(39),
+        DQ = String.fromCharCode(34), NL = String.fromCharCode(10),
+        CR = String.fromCharCode(13);
+  return SQ + String(s == null ? '' : s)
+    .split(BS).join(BS + BS)
+    .split(SQ).join(BS + SQ)
+    .split(DQ).join('&quot;')
+    .split(NL).join(' ').split(CR).join(' ') + SQ;
+}
+function ipActions(items) {
+  return '<div class="ip-actions">' + items.map(a =>
+    '<a class="ip-chip ' + (a.cls || '') + '" href="' + a.href + '"' +
+    (a.onclick ? ' onclick="' + a.onclick + '"' : '') + '>' + a.text + '</a>').join('') + '</div>';
+}
+
+function goto(name) {
+  switchTab(name);
+  document.querySelectorAll('.nav-item').forEach(b =>
+    b.classList.toggle('active', b.dataset.nav === name));
+  const map = {eval:'eval',practice:'practice',compare:'compare',
+               feedback:'feedback',humanpr:'eval'};
+  if (name === 'humanpr') {
+    const el = document.getElementById('hp');
+    if (el) el.scrollIntoView({behavior:'smooth', block:'start'});
+  } else {
+    window.scrollTo({top:0, behavior:'smooth'});
+  }
+}
+
+let WAIT_TIMER = null, WAIT_TIPS = [], WAIT_I = 0;
+function waitCardHtml(tip) {
+  return '<div class="wait-card"><div class="ip-msg"><div class="face">' + IP_SVG +
+    '</div><div class="ip-bubble"><div class="who">Vibe · 趁审计跑着，聊两句</div>' +
+    '<div class="wait-q">' + esc(tip.q) + '<span class="wait-dots"><i></i><i></i><i></i></span></div>' +
+    '<div class="wait-a">' + esc(tip.a) + '</div>' +
+    '<div class="wait-meta"><span>' + esc(tip.tag || '评测小知识') + '</span>' +
+    '<span class="wait-bar"><i></i></span><span>下一问</span></div>' +
+    ipActions([{text:'要不要练练题 →', href:'javascript:void(0)',
+                onclick:"goto('practice');return false", cls:'primary'},
+               {text:'看看源码对照', href:'javascript:void(0)',
+                onclick:"goto('compare');return false", cls:'ghost'},
+               {text:'先了解反馈机制', href:'javascript:void(0)',
+                onclick:"goto('feedback');return false", cls:'ghost'}]) +
+    '</div></div></div>';
+}
+function showWait() {
+  const chat = document.getElementById('ip-chat');
+  chat.innerHTML = waitCardHtml({q:'正在逐条核对源码证据…',
+    a:'证据绑定、硬门槛、8 个维度、置信度校准会依次跑一遍，稍等一下。', tag:'审计进行中'});
+  fetch('/api/wait-tips?seed=' + (Date.now() % 6)).then(r => r.json()).then(d => {
+    WAIT_TIPS = d.tips || []; WAIT_I = 0;
+    if (!WAIT_TIPS.length) return;
+    chat.innerHTML = waitCardHtml(WAIT_TIPS[0]);
+    WAIT_TIMER = setInterval(() => {
+      WAIT_I = (WAIT_I + 1) % WAIT_TIPS.length;
+      chat.innerHTML = waitCardHtml(WAIT_TIPS[WAIT_I]);
+    }, d.interval_ms || 5200);
+  }).catch(() => {});
+}
+function stopWait() {
+  if (WAIT_TIMER) { clearInterval(WAIT_TIMER); WAIT_TIMER = null; }
+}
+
+async function renderIPChat(r) {
+  stopWait();
+  const chat = document.getElementById('ip-chat');
+  const d = await (await fetch('/api/plain-notes?work_id=' +
+                               encodeURIComponent(r.work_id))).json();
+  const msgs = d.messages || [];
+  if (!msgs.length) {
+    chat.innerHTML = ipMsg({body:'<div class="say">这次还没有可生成的通俗说明。' +
+      '先完成一次评测，我会把每条审计意见翻译成看得懂的话。</div>'});
+    return;
+  }
+  let html = '';
+  const intro = msgs[0];
+  html += ipMsg({tag:'先说结论', body:'<div class="say">' + esc(intro.title) + '：' +
+    esc(intro.text) + '</div>' +
+    (intro.bullets && intro.bullets.length ? '<ul>' + intro.bullets.map(x =>
+      '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+    ipActions([{text:'查看完整改前 / 改后源码', href:'/compare?work=' +
+      encodeURIComponent(r.work_id), cls:'primary'},
+      {text:'打开离线报告', href:r.html_url + '?theme=' + currentTheme()},
+      {text:'这条意见有误？', href:'javascript:void(0)',
+       onclick:"goto('feedback');return false", cls:'ghost'}])});
+  const findings = msgs.filter(m => m.kind === 'finding');
+  findings.forEach((m, i) => {
+    const lvl = m.severity === 'critical' ? 'urgent' :
+      (m.severity === 'major' ? 'high' : '');
+    html += ipMsg({tag:'第 ' + (i + 1) + ' 条 · ' + (m.level || ''),
+      body:'<div class="say">' + esc(m.title) +
+        '<span class="ip-tag ' + lvl + '">' + esc(m.level || '') + '</span></div>' +
+        '<div class="sub"><b>这是在说：</b>' + esc(m.text) +
+        (m.explain ? '<br>' + esc(m.explain) : '') + '</div>' +
+        (m.example ? '<div class="sub"><b>生活里的例子：</b>' + esc(m.example) + '</div>' : '') +
+        '<dl class="kv"><dt>实际影响</dt><dd>' + esc(m.impact || '') + '</dd>' +
+        '<dt>建议怎么做</dt><dd>' + esc(m.action || '') + '</dd></dl>' +
+        ipActions([
+          {text:'查看改前 / 改后源码 →', href:m.compare_url ||
+            '/compare?work=' + encodeURIComponent(r.work_id), cls:'primary'},
+          {text:'标记这条意见有误', href:'javascript:void(0)',
+           onclick:'openFeedbackFor(' + jsq(m.title || '') + ',' +
+             jsq(m.finding_id || '') + ');return false',
+           cls:'ghost'}])});
+  });
+  const outro = msgs.find(m => m.kind === 'outro');
+  if (outro) {
+    html += ipMsg({tag:'下一步', body:'<div class="say">' + esc(outro.title) + '</div>' +
+      '<ul>' + (outro.bullets || []).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
+      ipActions([{text:'去安全练习场练练手', href:'javascript:void(0)',
+                   onclick:"goto('practice');return false", cls:'primary'},
+                 {text:'意见写错了？去反馈', href:'javascript:void(0)',
+                  onclick:"goto('feedback');return false"}])});
+  }
+  chat.innerHTML = html;
+}
+
+function openFeedbackFor(title, fid) {
+  goto('feedback');
+  document.getElementById('fb-finding').value = title || fid || '';
+  const r = window.__evivibeResult;
+  if (r) document.getElementById('fb-work').value = r.work_id || '';
+  document.getElementById('fb-reason').focus();
 }
 
 // ---------- works ----------
@@ -1236,6 +2133,11 @@ function openHPDetail(id) {
     hpBadge('类别' + (a.category_match ? '匹配' : '不匹配'), a.category_match ? 'hit' : 'miss') +
     hpBadge('相似度 ' + (a.sim == null ? '-' : Number(a.sim).toFixed(2))) +
     '</div>');
+  H.push('<div class="ip-actions" style="margin-top:14px">' +
+    '<a class="ip-chip primary" href="/compare?case=' + encodeURIComponent(r.id) +
+    '">打开完整改前 / 改后源码对照 →</a>' +
+    '<a class="ip-chip ghost" href="/?feedback=1&finding=' +
+    encodeURIComponent(r.title || '') + '">审计意见有误？</a></div>');
 
   H.push('<div class="hp-sec"><h4>PR 背景</h4>');
   H.push(hpKV([
@@ -1258,6 +2160,12 @@ function openHPDetail(id) {
     if (f.detail) H.push('<div class="fd">' + esc(f.detail) + '</div>');
     if (f.evidence_snippet) H.push('<div class="hp-code">' + esc(f.evidence_snippet) + '</div>');
     if (f.suggestion) H.push('<div class="fd">建议：' + esc(f.suggestion) + '</div>');
+    H.push('<div class="ip-actions" style="margin-top:10px">' +
+      '<a class="ip-chip" href="/compare?case=' + encodeURIComponent(r.id) +
+      '&finding=' + encodeURIComponent(f.line_start == null ? (f.line || '') : f.line_start) +
+      '">查看改前 / 改后源码 →</a>' +
+      '<a class="ip-chip ghost" href="/?feedback=1&finding=' +
+      encodeURIComponent(f.title || '') + '">这条说错了</a></div>');
     H.push('</div>');
   });
   H.push('</div>');
@@ -1328,17 +2236,27 @@ function bindHumanPR() {
 async function runEval(w, btn) {
   const res = document.getElementById('result');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>评测中';
-  res.innerHTML = '<div class="hint">正在评测 ' + w.title + ' …</div>';
+  res.innerHTML = '<div class="hint">正在评测 ' + esc(w.title) + ' …</div>';
+  showWait();
   try {
     const r = await (await fetch('/api/evaluate', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({dir: w.dir,
         static_only: document.getElementById('static-only').checked})
     })).json();
-    if (r.error) { res.innerHTML = '<div class="err">出错：' + r.error + '</div>'; return; }
+    if (r.error) {
+      stopWait();
+      res.innerHTML = '<div class="err">出错：' + esc(r.error) + '</div>';
+      document.getElementById('ip-chat').innerHTML = ipMsg({tag:'出错了',
+        body:'<div class="say">这次审计没能跑完，报错信息在上方。</div>' +
+          ipActions([{text:'要不要先练练题', href:'javascript:void(0)',
+                       onclick:"goto('practice');return false", cls:'primary'}])});
+      return;
+    }
     showResult(r);
   } catch (e) {
-    res.innerHTML = '<div class="err">请求失败：' + e + '</div>';
+    stopWait();
+    res.innerHTML = '<div class="err">请求失败：' + esc(e) + '</div>';
   } finally {
     btn.disabled = false; btn.textContent = '评测';
   }
@@ -1406,6 +2324,7 @@ function showResult(r) {
     '<div class="dims">' + dims + '</div>' +
     (finds ? '<ul class="findings">' + finds + '</ul>' : '') +
     '<iframe src="' + r.html_url + '?theme=' + currentTheme() + '"></iframe>';
+  renderIPChat(r);
 }
 
 function toggleDispute(i) {
@@ -1440,6 +2359,184 @@ async function submitDispute(i) {
   } finally {
     btn.disabled = false; btn.textContent = '提交质疑';
   }
+}
+
+// ---------- source comparison entry ----------
+const CMP = {q:'', hit:'', page:1, size:12, bound:false};
+function renderCompareList() {
+  const list = document.getElementById('cmp-list');
+  if (!HP.all.length) {
+    list.innerHTML = '<div class="hint">正在载入人工 PR 记录…</div>';
+    loadHumanPR().then(renderCompareList);
+    return;
+  }
+  const q = CMP.q.toLowerCase();
+  let rows = HP.all.filter(r => {
+    if (CMP.hit === 'hit' && !r.align.hit_removed) return false;
+    if (CMP.hit === 'miss' && r.align.hit_removed) return false;
+    return [r.repo, r.pr, r.title].join(' ').toLowerCase().indexOf(q) >= 0;
+  });
+  const pages = Math.max(1, Math.ceil(rows.length / CMP.size));
+  if (CMP.page > pages) CMP.page = pages;
+  const start = (CMP.page - 1) * CMP.size;
+  rows = rows.slice(start, start + CMP.size);
+  list.innerHTML = rows.length ? rows.map((r,i) =>
+    '<div class="hp-row enter" style="--d:' + (i*18) + 'ms;cursor:pointer" ' +
+    'onclick="location.href=\'/compare?case=' + encodeURIComponent(r.id) + '\'">' +
+    '<div><div class="t">' + esc(r.title || (r.repo + ' #' + r.pr)) + '</div>' +
+    '<div class="m">' + esc(r.repo) + ' #' + esc(r.pr) + ' · ' +
+    (r.findings||[]).length + ' 条意见 · ' + (r.files||[]).length + ' 个文件</div></div>' +
+    '<div class="side"><span class="hp-tag ' + (r.align.hit_removed?'hit':'miss') + '">' +
+    (r.align.hit_removed?'命中':'未命中') + '</span>' +
+    '<div class="hp-metrics">打开改前 / 改后 →</div></div></div>').join('')
+    : '<div class="hint">没有符合条件的记录。</div>';
+  document.getElementById('cmp-pager').innerHTML =
+    '<button ' + (CMP.page<=1?'disabled':'') + ' onclick="CMP.page--;renderCompareList()">上一页</button>' +
+    '<span>' + CMP.page + ' / ' + pages + ' · 共 ' + HP.all.length + ' 条</span>' +
+    '<button ' + (CMP.page>=pages?'disabled':'') + ' onclick="CMP.page++;renderCompareList()">下一页</button>';
+  if (!CMP.bound) {
+    CMP.bound = true;
+    document.getElementById('cmp-q').addEventListener('input', e => {
+      CMP.q = e.target.value; CMP.page = 1; renderCompareList(); });
+    document.getElementById('cmp-chips').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      CMP.hit = b.dataset.hit; CMP.page = 1;
+      document.querySelectorAll('#cmp-chips button').forEach(x =>
+        x.classList.toggle('active', x === b));
+      renderCompareList(); });
+  }
+}
+
+// ---------- feedback loop ----------
+const FB = {cats:{}, labels:{}, transitions:{}, loaded:false};
+function fbDate(ts) {
+  if (!ts) return '-';
+  const d = new Date(ts*1000);
+  return d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+}
+function renderFeedback(d) {
+  FB.cats = d.categories || {}; FB.labels = d.status_labels || {};
+  FB.transitions = d.transitions || {};
+  const sel = document.getElementById('fb-cat');
+  if (sel.options.length === 0) {
+    sel.innerHTML = '<option value="">自动判断分类</option>' +
+      Object.entries(FB.cats).map(([k,v]) =>
+        '<option value="' + k + '">' + esc(v.label) + ' · ' + esc(v.hint) + '</option>').join('');
+  }
+  const s = d.stats || {};
+  const cards = [['全部反馈',s.total||0],['待分诊',s.pending||0],
+                 ['反馈成立',(s.by_status||{}).accepted||0],
+                 ['已回归验证',(s.by_status||{}).verified||0],
+                 ['采纳率',(s.accept_rate==null?0:Math.round(s.accept_rate*100))+'%'],
+                 ['平均处理',s.avg_resolve_seconds? s.avg_resolve_seconds+'s' : '—']];
+  document.getElementById('fb-stats').innerHTML = cards.map(c =>
+    '<div class="fb-stat"><b>' + esc(c[1]) + '</b><span>' + esc(c[0]) + '</span></div>').join('');
+  const nb = document.getElementById('nb-feedback');
+  if (nb) nb.textContent = s.total || 0;
+  const acts = (d.insights && d.insights.actions) || [];
+  document.getElementById('fb-actions').innerHTML = acts.length ? acts.map(a =>
+    '<div class="act-row"><span class="pri">' + esc(a.label) + '</span>' +
+    '<span class="tx">' + esc(a.suggestion) + '</span></div>').join('')
+    : '<div class="hint">还没有反馈数据。提交第一条后，这里会按类别给出规则调优点。</div>';
+  const rows = d.feedback || [];
+  document.getElementById('fb-count').textContent = '（共 ' + rows.length + ' 条）';
+  const el = document.getElementById('fb-list');
+  if (!rows.length) {
+    el.innerHTML = '<div class="hint">还没有反馈。可以从审计结果里点「标记这条意见有误」，'
+      + '或在左侧表单直接提交。</div>';
+    return;
+  }
+  el.innerHTML = rows.slice().reverse().map(f => {
+    const cat = FB.cats[f.category] || {label:f.category, route:''};
+    const label = FB.labels[f.status] || f.status;
+    const ops = (FB.transitions[f.status] || []).map(t =>
+      '<button class="' + (t==='accepted'||t==='verified'?'go':(t==='rejected'?'no':'')) +
+      '" onclick="decideFeedback(' + jsq(f.id) + ',' + jsq(t) + ')">' +
+      esc(FB.labels[t] || t) + '</button>').join('');
+    const tl = (f.timeline || []).slice().reverse().map(x =>
+      '<li>' + esc(fbDate(x.at)) + ' · ' + esc(x.actor || '') + ' · ' +
+      esc((x.from||'') + (x.from && x.to ? ' → ' : '') + (x.to||'')) +
+      (x.note ? ' · ' + esc(x.note) : '') + '</li>').join('');
+    return '<div class="fb-item"><div class="r1"><span class="ttl">' +
+      esc(f.finding_title || f.finding_id) + '</span>' +
+      '<span class="ip-tag">' + esc(cat.label) + '</span>' +
+      '<span class="ip-tag ' + (f.status==='accepted'||f.status==='verified'?'ok':'') + '">' +
+      esc(label) + '</span></div>' +
+      '<div class="reason">' + esc(f.reason) +
+      (f.counter_evidence ? '<br><b>反证：</b>' + esc(f.counter_evidence) : '') +
+      (f.expected ? '<br><b>期望：</b>' + esc(f.expected) : '') +
+      (f.resolution ? '<br><b>复核结论：</b>' + esc(f.resolution) : '') + '</div>' +
+      '<div class="meta">' + esc(f.work_id) + ' · ' + esc(f.finding_id) +
+      ' · ' + esc(f.source) + ' · 创建 ' + esc(fbDate(f.created_at)) +
+      (f.assignee ? ' · 负责人 ' + esc(f.assignee) : '') + '</div>' +
+      '<div class="ops">' + ops + '<button onclick="toggleTl(' + jsq(f.id) + ')">处理时间线</button></div>' +
+      '<ul class="tl" id="tl-' + esc(f.id) + '" style="display:none">' + tl + '</ul></div>';
+  }).join('');
+}
+function toggleTl(id) {
+  const el = document.getElementById('tl-' + id);
+  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+async function loadFeedback() {
+  try {
+    const d = await (await fetch('/api/feedback')).json();
+    renderFeedback(d); FB.loaded = true;
+  } catch (e) {
+    document.getElementById('fb-list').innerHTML =
+      '<div class="err">反馈数据读取失败：' + esc(e) + '</div>';
+  }
+}
+async function submitFeedback() {
+  const note = document.getElementById('fb-send-note');
+  const body = {
+    work_id: document.getElementById('fb-work').value.trim(),
+    finding_id: document.getElementById('fb-finding').value.trim() || 'manual-' + Date.now(),
+    finding_title: document.getElementById('fb-finding').value.trim(),
+    category: document.getElementById('fb-cat').value,
+    reason: document.getElementById('fb-reason').value.trim(),
+    counter_evidence: document.getElementById('fb-counter').value.trim(),
+    expected: document.getElementById('fb-expected').value.trim(),
+    source: 'ip-sidebar'
+  };
+  if (!body.work_id || !body.reason) {
+    note.textContent = '请填写作品标识和「哪里不对」。'; return;
+  }
+  note.textContent = '提交中…';
+  try {
+    const d = await (await fetch('/api/feedback', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})).json();
+    if (d.error) { note.textContent = '提交失败：' + d.error; return; }
+    note.textContent = '已记录 · 分类：' +
+      ((FB.cats[d.feedback.category]||{}).label || d.feedback.category) +
+      ' · 状态：' + (FB.labels[d.feedback.status] || d.feedback.status);
+    document.getElementById('fb-reason').value = '';
+    document.getElementById('fb-counter').value = '';
+    document.getElementById('fb-expected').value = '';
+    renderFeedback({feedback:(await (await fetch('/api/feedback')).json()).feedback,
+                    stats:d.stats, insights:d.insights,
+                    categories:FB.cats, status_labels:FB.labels,
+                    transitions:FB.transitions});
+  } catch (e) { note.textContent = '提交失败：' + e; }
+}
+async function decideFeedback(id, to) {
+  const note = prompt('复核备注（可留空）：', '');
+  if (note === null) return;
+  try {
+    const d = await (await fetch('/api/feedback/decide', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:id, to:to, note:note,
+        resolution:to==='accepted'||to==='rejected'?note:''})})).json();
+    if (d.error) { alert('操作失败：' + d.error); return; }
+    renderFeedback({feedback:(await (await fetch('/api/feedback')).json()).feedback,
+                    stats:d.stats, insights:d.insights,
+                    categories:FB.cats, status_labels:FB.labels,
+                    transitions:FB.transitions});
+  } catch (e) { alert('操作失败：' + e); }
+}
+async function exportFeedback() {
+  const d = await (await fetch('/api/feedback/export')).json();
+  document.getElementById('fb-export-note').textContent =
+    '已导出 ' + d.n + ' 条回归样本 → data/feedback_training.jsonl';
 }
 
 // ---------- import ----------
@@ -1876,16 +2973,33 @@ function bindEditor() {
 
 // ---------- boot ----------
 initTheme();
+initIPDrag();
 bindEditor();
 loadWorks();
 bindHumanPR();
 loadHumanPR();
 moveTabIndicator();
+document.getElementById('ip-chat').innerHTML = ipMsg({tag:'评测向导在线',
+  body:'<div class="say">我是 Vibe。选一个作品点「评测」，我会先给出原始评分，' +
+    '再把每一条审计意见翻译成看得懂的话，附上可以点开的源码修改建议。</div>' +
+    ipActions([{text:'查看源码对照', href:'javascript:void(0)',
+                onclick:"goto('compare');return false"},
+               {text:'要不要练练题', href:'javascript:void(0)',
+                onclick:"goto('practice');return false", cls:'primary'},
+               {text:'意见写错了？去反馈', href:'javascript:void(0)',
+                onclick:"goto('feedback');return false", cls:'ghost'}])});
 window.addEventListener('resize', () => { moveTabIndicator(); moveFilterIndicator(); });
 window.addEventListener('load', () => { moveTabIndicator(); moveFilterIndicator(); });
 
 const initialParams = new URLSearchParams(location.search);
-if (initialParams.get('tab') === 'practice') switchTab('practice');
+if (initialParams.get('tab') === 'practice') goto('practice');
+if (initialParams.get('feedback') === '1') {
+  goto('feedback');
+  const pre = initialParams.get('finding');
+  if (pre) document.getElementById('fb-finding').value = pre;
+  loadFeedback();
+}
+if (initialParams.get('compare') === '1') goto('compare');
 const initialChallenge = initialParams.get('challenge');
 if (initialChallenge) { switchTab('practice'); openChallenge(initialChallenge); }
 const initialWork = initialParams.get('work');
