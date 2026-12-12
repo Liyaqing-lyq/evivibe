@@ -847,6 +847,8 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             self._json(_eval_one(work_dir, static_only))
         except Exception as exc:  # surface pipeline errors to the UI
+            import traceback
+            traceback.print_exc()
             self._json({"error": f"{type(exc).__name__}: {exc}"}, 500)
 
     def _handle_trash_api(self) -> None:

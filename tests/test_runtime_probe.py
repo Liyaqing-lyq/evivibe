@@ -30,6 +30,18 @@ def _fixture(tmp_path, extra=""):
     return str(d)
 
 
+def test_harness_survives_missing_stdout(monkeypatch):
+    """A frozen build with a non-UTF-8 locale can lose stdout; never crash."""
+    from types import SimpleNamespace
+    monkeypatch.setattr(runtime_probe.shutil, "which", lambda _: "node")
+    monkeypatch.setattr(runtime_probe.subprocess, "run",
+                        lambda *a, **k: SimpleNamespace(returncode=0,
+                                                        stdout=None))
+    assert runtime_probe._harness(
+        [{"file": "app.ts", "line": 2, "kind": "decode", "label": "d"}],
+        [{"encoding": "utf-8", "bytes": [228, 184, 173]}]) == []
+
+
 def test_encoding_replay_reproduces_mojibake(tmp_path):
     d = _fixture(tmp_path)
     ev, findings = runtime_probe.probe_work(d, {}, task_results=[])

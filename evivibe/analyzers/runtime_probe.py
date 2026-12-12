@@ -208,12 +208,16 @@ process.stdout.write(JSON.stringify(out));
           "label": s["label"]} for s in sites], ensure_ascii=False)
     ).replace("__SAMPLES__", json.dumps(samples, ensure_ascii=False))
     try:
+        # A frozen (PyInstaller) build inherits the Windows locale (GBK) for
+        # text mode, while Node always writes UTF-8 -- and the replay output
+        # contains Chinese paper samples.  Force UTF-8 so the reader thread
+        # cannot die and leave stdout as None.
         p = subprocess.run([node, "-e", script], capture_output=True,
-                            text=True, timeout=25)
-        if p.returncode != 0:
+                            encoding="utf-8", errors="replace", timeout=25)
+        if p.returncode != 0 or p.stdout is None:
             return []
         return json.loads(p.stdout)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
         return []
 
 

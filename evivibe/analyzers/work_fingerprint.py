@@ -83,7 +83,7 @@ def _parse_js(path: str) -> Tuple[bool, str]:
         return True, "node unavailable"
     try:
         p = subprocess.run([node, "--check", path], capture_output=True,
-                           text=True, timeout=8)
+                           encoding="utf-8", errors="replace", timeout=8)
         if p.returncode == 0:
             return True, ""
         return False, (p.stderr or "syntax error").strip().splitlines()[-1][:160]
