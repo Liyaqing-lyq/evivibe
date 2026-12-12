@@ -20,6 +20,20 @@ from ..schema import Finding, ReviewResult
 from .base import ReviewContext, Reviewer
 
 
+def _probe_scope(ctx: ReviewContext):
+    """(has executable probes, standard task suite does not fit the app).
+
+    When the generic todo task suite is applied to, say, a PDF paper reader,
+    "no recorded trace for this task" says nothing about the work itself.
+    In that case the harness has run app-specific probes instead, so
+    paperwork-only penalties must not be charged as if they were defects.
+    """
+    probe = [e for e in ctx.evidence if e.kind == "runtime_probe"]
+    fit = next((e.payload for e in probe
+                if e.payload.get("probe") == "task_suite_fit"), {})
+    return bool(probe), fit.get("matched") is False
+
+
 class FunctionalReviewer(Reviewer):
     name = "functional"
     dimensions = ["functionality", "reliability", "ux"]
@@ -33,6 +47,17 @@ class FunctionalReviewer(Reviewer):
         ext = [t for t in ctx.task_results if t.category == "extension"]
         rob = [t for t in ctx.task_results
                if t.category in ("robustness", "hidden")]
+        has_probe, suite_mismatch = _probe_scope(ctx)
+
+        # An inapplicable task suite is a harness limitation, not a defect.
+        # Only suppress trace-absence penalties when executable probes exist.
+        if has_probe and suite_mismatch:
+            core = [t for t in core
+                    if "no recorded trace" not in (t.failure_reason or "").lower()]
+            ext = [t for t in ext
+                   if "no recorded trace" not in (t.failure_reason or "").lower()]
+            rob = [t for t in rob
+                   if "no recorded trace" not in (t.failure_reason or "").lower()]
 
         for t in core:
             if not t.success:
@@ -103,13 +128,14 @@ class UIReviewer(Reviewer):
         doms = ctx.evidence_of("dom")
         viewports = {s.payload.get("viewport") for s in shots}
 
-        if not shots:
+        _has_probe, suite_mismatch = _probe_scope(ctx)
+        if not shots and not (_has_probe and suite_mismatch):
             findings.append(Finding(
                 dimension="visual", severity="major",
                 title="No screenshots captured for the work",
                 detail="Visual and responsive quality cannot be assessed.",
                 confidence=0.6, reviewer=self.name))
-        else:
+        elif not (_has_probe and suite_mismatch):
             if "mobile" not in viewports and "375x812" not in viewports:
                 findings.append(Finding(
                     dimension="visual", severity="minor",
@@ -176,6 +202,13 @@ class ProcessReviewer(Reviewer):
             return self._result([], "prompt modality disabled (ablation)")
         adopted = [f for f in ctx.analyzer_findings
                    if f.reviewer == "process_features"]
+        _has_probe, suite_mismatch = _probe_scope(ctx)
+        if _has_probe and suite_mismatch:
+            # A prompt log is paperwork.  Only charge it when the harness has
+            # not already produced objective behaviour evidence instead.
+            adopted = [f for f in adopted
+                       if "prompt trajectory" not in f.title.lower()
+                       and "prompt" not in f.title.lower()]
         return self._result(
             [Finding(dimension=f.dimension, severity=f.severity,
                      title=f.title, detail=f.detail,
@@ -184,12 +217,33 @@ class ProcessReviewer(Reviewer):
             "adopted process-feature findings")
 
 
+class RuntimeProbeReviewer(Reviewer):
+    """Adopts findings from the executable "try the program" probes."""
+
+    name = "runtime_probe"
+    dimensions = ["functionality", "reliability", "ux"]
+
+    def review(self, ctx: ReviewContext) -> ReviewResult:
+        if not ctx.allows("runtime_probe"):
+            return self._result([], "runtime-probe modality disabled (ablation)")
+        adopted = [f for f in ctx.analyzer_findings
+                   if f.reviewer == "runtime_probe"]
+        return self._result(
+            [Finding(dimension=f.dimension, severity=f.severity,
+                     title=f.title, detail=f.detail,
+                     evidence_ids=f.evidence_ids, confidence=f.confidence,
+                     reviewer=self.name) for f in adopted],
+            "derived from executable source-level probes (encoding replay, "
+            "capability checks, task-suite fit)")
+
+
 MOCK_REVIEWERS = {
     "functional": FunctionalReviewer,
     "ui": UIReviewer,
     "code": CodeReviewer,
     "security": SecurityReviewer,
     "process": ProcessReviewer,
+    "runtime_probe": RuntimeProbeReviewer,
 }
 
 

@@ -207,8 +207,9 @@ def _eval_one(work_dir: str, static_only: bool = False) -> dict:
     }
     if auto_static:
         result["note"] = (
-            "未找到 runtime_trace.json，已自动按静态体检评分；"
-            "此分数仅供参考。正式评测需补充运行证据或使用实测浏览器。"
+            "未找到 runtime_trace.json，已自动改用运行实测探针："
+            "把中文论文样本按多种编码交给源码实际重放，并核对作品自身能力；"
+            "不再按「有没有说明书 / 截图 / 操作记录」扣分。"
         )
     return result
 
@@ -2177,7 +2178,7 @@ async function loadWorks() {
       const tag = document.createElement('div');
       tag.className = 'hint';
       tag.style.marginTop = '4px';
-      tag.textContent = '无运行证据 · 按静态体检评分';
+      tag.textContent = '无任务记录 · 改用运行实测探针评分';
       meta.insertAdjacentElement('afterend', tag);
     }
     const req = c.querySelector('.req');
@@ -2477,8 +2478,8 @@ function showResult(r) {
   if (r.note) {
     notes.push('<div class="hint">' + r.note + '</div>');
   } else if (r.mode === 'static' || r.mode === 'static-auto') {
-    notes.push('<div class="hint">静态体检：仅分析代码，'
-      + '没有验证启动与运行行为，此分数仅供参考，不作为正式评测结论。</div>');
+    notes.push('<div class="hint">源码级运行实测：已把中文样本交给作品的解码逻辑实际重放，'
+      + '不依赖说明书或截图；真实浏览器交互与长期使用仍未覆盖。</div>');
   }
   res.innerHTML = '<div class="result-head" id="result-head"><span class="dot"></span>' +
     '评审结果 · <b>' + esc(r.work_id) + '</b>' +
@@ -2795,7 +2796,7 @@ async function upload(file) {
         encodeURIComponent(d.dir))).json();
       if (probe.static_recommended) {
         document.getElementById('static-only').checked = true;
-        statusEl.textContent += ' · 未检测到运行时证据，已自动切换为静态体检';
+        statusEl.textContent += ' · 未检测到任务记录，已自动切换为运行实测探针';
       }
     }
     fileInput.value = '';

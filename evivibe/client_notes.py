@@ -184,6 +184,38 @@ _GATE_TEXT = {
 
 # Ordered by priority: first matching pattern wins.
 _FINDING_RULES: List[tuple] = [
+    (("乱码", "编码未识别", "mojibake", "锟斤拷", "替换符"), {
+        "plain": "中文论文传进去会变乱码，这是这次实测出来的真问题",
+        "explain": "系统没有只看说明书，而是把一段中文论文样本按 GBK / 双重编码做成真实字节，"
+                   "再交给作品源码里那几处「把字节变成文字」的代码实际跑了一遍。"
+                   "跑出来的文字里出现了替换符或「锟斤拷」这类乱码字符，"
+                   "说明代码默认按 UTF-8 解码，没有先识别编码、也没有出错回退。",
+        "impact": "用户上传正常排版的中文论文后，正文可能变成看不懂的乱码，"
+                   "后面的检索、问答、引用都会跟着出错；这是最影响实际使用的一类问题。",
+        "example": "就像把一封用繁体写的信硬按简体字规则去读，字还在，意思全变了。",
+        "action": "开发在读取文件/网络流时先做编码探测（或明确声明 charset），"
+                   "对 GBK、UTF-8-BOM、双重编码各加一组中文样本用例；"
+                   "PDF 中文抽取还要确认字符映射资源齐全。修完重新评测，"
+                   "系统会把这段样本再跑一遍验证是否还出现乱码。",
+    }),
+    (("cmap", "字符映射资源"), {
+        "plain": "中文 PDF 抽文字时少了必需的字符对照表",
+        "explain": "作品要读取 PDF 里的中文正文，但源码里没有配置字符映射资源；"
+                   "中文嵌入字体没有对照表就无法还原成文字。",
+        "impact": "中文论文打开后可能显示正常，但复制、检索、提问用到的文字层是乱码。",
+        "example": "像看得见字的外文说明书，却没有词典，只能照着形状猜。",
+        "action": "补齐 PDF 字符映射资源并用一份中文 PDF 实际抽取一次，"
+                   "把抽取出的中文原文和预期做逐字比对。",
+    }),
+    (("标准任务清单与作品类型不匹配", "改用运行实测探针"), {
+        "plain": "这次没有拿不合适的任务清单硬扣分",
+        "explain": "系统原来的标准任务清单是给「待办清单」类应用写的；"
+                   "识别到这个作品不是那一类后，改用针对它自身功能的运行实测探针，"
+                   "不再用「没有留下操作记录」扣分。",
+        "impact": "分数更能反映程序本身的真实表现，而不是作者有没有交齐说明材料。",
+        "example": "不再用考驾驶执照的题目去考一个阅读器，而是直接让它读一篇中文论文。",
+        "action": "无需处理；这是评测方式的说明，可在报告的评测范围里看到具体试了哪些。",
+    }),
     (("core task failed", "no recorded trace for this task"), {
         "plain": "某个常用操作没有留下「确实做过」的记录",
         "explain": "系统要求把最常用的操作实际跑一遍并留记录，用来证明这个功能真的能用。这一条表示没有找到对应记录。",
@@ -387,11 +419,28 @@ def _scope(report) -> dict:
     kinds = {str(_get(e, "kind", "")) for e in ev}
     # Only real operation records or screenshots count as runtime evidence.
     # A bare boot log (especially a failed one) does not prove the UI works.
-    has_run = bool(kinds & {"task_log", "screenshot", "runtime_log"})
+    has_run = bool(kinds & {"task_log", "screenshot", "runtime_log",
+                           "runtime_probe"})
+    has_probe = "runtime_probe" in kinds
+    probe_rows = [_text(e, "summary") for e in ev
+                  if str(_get(e, "kind", "")) == "runtime_probe"]
+    probes = [e for e in ev if str(_get(e, "kind", "")) == "runtime_probe"]
+    replay_n = sum(1 for e in probes
+                   if str(_get(e, "payload", {}).get("probe", "")) == "encoding_replay"
+                   or "encoding replay" in _text(e, "summary").lower())
     boot_failed = any(
         str(_get(e, "kind", "")) == "build_log"
         and "failed" in _text(e, "summary").lower()
         for e in ev)
+    # In probe-only mode the ReplayRunner emits an empty "boot FAILED" stub
+    # just because runtime_trace.json is missing.  That is a harness artifact,
+    # not a failed launch, so it must not become a user-facing claim.
+    if has_probe and not (kinds & {"task_log", "screenshot", "runtime_log"}):
+        boot_failed = any(
+            str(_get(e, "kind", "")) == "build_log"
+            and "failed" in _text(e, "summary").lower()
+            and str(_get(e, "source", "")) != "replay:boot"
+            for e in ev)
     prompt_rows = [_text(e, "summary") for e in ev
                    if str(_get(e, "kind", "")) == "prompt_trace"]
     has_prompt = any(s and "0 user prompts" not in s for s in prompt_rows)
@@ -408,10 +457,24 @@ def _scope(report) -> dict:
             covered += " 另外，提交材料里有一条打开记录显示那一次没能成功打开。"
             missing += (" 这条记录只说明那一次没打开成功，不代表作品一定打不开，"
                         "但需要有成功打开的记录才能确认。")
+    elif has_probe and not (kinds & {"task_log", "screenshot", "runtime_log"}):
+        mode = "运行实测（源码级探针，不依赖说明书或截图）"
+        covered = ("系统自己把程序的关键路径试了一遍：识别作品类型与声明的功能，"
+                   "把中文论文样本做成 GBK、UTF-8、带 BOM、双重编码的真实字节，"
+                   "交给源码里的解码逻辑实际重放（共 %d 次重放），"
+                   "并核对了中文 PDF 抽取、导出、存储等能力的实现情况；"
+                   "此外照常做了代码规模、重复比例与安全写法检查。" % replay_n)
+        missing = ("源码级探针不等于真人点鼠标：真实浏览器交互、长期使用的稳定性、"
+                   "多浏览器兼容与性能表现仍未覆盖；"
+                   "标准任务清单与作品类型不匹配时，本次不再按「没交操作记录」扣分。")
+        caution = ("结论来自本次实际重放得到的证据，可在证据链里看到样本字节与输出；"
+                   "改动之后需要重新评测。")
     else:
         mode = "完整评测（有实际操作记录）"
         covered = ("代码本身、启动情况、常用操作的实际运行结果、页面画面、"
                    "以及提交的过程材料。")
+        if has_probe:
+            covered += " 另外还有源码级运行实测探针（编码重放、能力核对）。"
         missing = "未覆盖的部分：真实用户长期使用、多浏览器兼容、压力与性能表现。"
         caution = "结论适用于本次提交的版本；改动之后需要重新评测。"
     if not has_prompt:
@@ -422,6 +485,7 @@ def _scope(report) -> dict:
         "missing": missing,
         "caution": caution,
         "static_only": static_only,
+        "probe_mode": has_probe,
         "boot_failed": boot_failed,
         "n_evidence": len(ev),
         "dimensions": len(_DIM_LABELS),
@@ -448,8 +512,15 @@ def _overall(report) -> dict:
         status_explain = "通过评测：表示没有触发一票否决项，不等于「没有任何问题」。"
     elif score >= 70:
         explain = f"综合得分 {score:.1f} 分（满分 100），属于中等偏上。"
-        impact = "主体能用，但有若干地方缺少验证记录或说明材料，因此分数被压低；不等于作品不能用。"
-        action = "优先补齐「没有留下记录」的几项（见缺陷清单），再重新评测，通常分数会明显回升。"
+        has_probe = any(str(_get(e, "kind", "")) == "runtime_probe"
+                        for e in (report.evidence or []))
+        if has_probe:
+            impact = ("主体可用；这次分数主要来自系统实际重放程序后发现的客观问题"
+                      "（例如中文编码乱码），而不是有没有交齐说明书或截图。")
+            action = "优先处理缺陷清单里实测复现出的条目，修完重新评测，系统会再跑一次同一组样本验证。"
+        else:
+            impact = "主体能用，但有若干地方缺少验证记录或说明材料，因此分数被压低；不等于作品不能用。"
+            action = "优先补齐「没有留下记录」的几项（见缺陷清单），再重新评测，通常分数会明显回升。"
         status_explain = "通过评测：表示没有触发一票否决项，不等于「没有任何问题」。"
     elif score >= 60:
         explain = f"综合得分 {score:.1f} 分（满分 100），刚过及格线。"
@@ -541,7 +612,16 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
     overall = _overall(report)
 
     # Main findings: the three most important things a reviewer must know.
+    probe_mode = bool(scope.get("probe_mode"))
+    has_encoding = any("乱码" in f["title"] or "编码未识别" in f["title"]
+                       for f in findings)
     main = []
+    if probe_mode:
+        main.append("这次系统自己把程序的关键路径试了一遍（不是只看说明书和截图）："
+                    + ("实测复现出中文论文导入乱码，这是最影响实际使用的一条；"
+                       if has_encoding else
+                       "编码重放未发现乱码；")
+                    + "不合适的标准任务清单已不再拿来扣分。")
     if scope["static_only"]:
         main.append("这次只看得到材料、看不到实际操作记录，所以多条问题写的是「没有留下记录」，"
                     "意思是「无法验证」，不是「已经坏了」。补齐运行记录是最有效的一步。")
@@ -555,12 +635,17 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
                         + f'{low_dims[0]["score"]:.1f}' + " 分），是拉低总分的主要原因："
                         + low_dims[0]["explain"])
     if any(f["severity"] == "major" for f in findings):
-        main.append("有 " + str(counts["major"]) + " 条「严重」级问题，主要集中在"
-                   "异常输入与画面材料缺失，会影响部分使用情形与评审完整性。")
+        majors = [f["plain"] for f in findings if f["severity"] == "major"]
+        main.append("有 " + str(counts["major"]) + " 条「严重」级问题：" +
+                    "；".join(majors[:2]) + "。")
     if not any(f["severity"] in ("critical", "major") for f in findings):
         main.append("没有「阻断 / 严重」级问题，剩余条目都属于可以排期改进的提示。")
-    main.append("分数是「证据充分程度」的反映：把需求说明、运行记录、截图和"
-                "人机对话补齐，同样的作品通常能拿到更接近真实水平的分数。")
+    if probe_mode:
+        main.append("分数主要来自实际重放得到的证据；补齐说明书或截图不再是提分手段，"
+                    "修好实测复现的问题后重新评测即可。")
+    else:
+        main.append("分数是「证据充分程度」的反映：把需求说明、运行记录、截图和"
+                    "人机对话补齐，同样的作品通常能拿到更接近真实水平的分数。")
 
     impact_lines = []
     if scope["static_only"]:
@@ -569,9 +654,14 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
     if counts["critical"]:
         impact_lines.append("对交付的影响：存在 " + str(counts["critical"])
                             + " 条「阻断」级条目，按系统规则需要优先处理。")
-    impact_lines.append("对使用者的实际影响：普通操作大多不受影响；"
-                        "容易遇到的是「连点两下出现重复内容」「手机上排版挤在一起」"
-                        "这类小麻烦，以及「以后改动会更费劲」。")
+    if has_encoding:
+        impact_lines.append("对使用者的实际影响：上传正常排版的中文论文后，"
+                            "正文可能变成「锟斤拷 / 替换符」这类乱码，"
+                            "检索、问答与引用会跟着出错；其余普通操作大多不受影响。")
+    else:
+        impact_lines.append("对使用者的实际影响：普通操作大多不受影响；"
+                            "容易遇到的是「连点两下出现重复内容」「手机上排版挤在一起」"
+                            "这类小麻烦，以及「以后改动会更费劲」。")
     impact_lines.append("对后续维护的影响：说明文字和检查清单偏少，"
                         "换人接手时理解成本会比较高。")
 
@@ -583,6 +673,10 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
                        "「没有触发一票否决」，不代表功能已全部验证。"
                        "建议补齐运行记录、需求说明、截图和人机对话后重新评测，"
                        "再据此做正式结论。")
+    elif probe_mode and (counts["critical"] or counts["major"]):
+        conclusion = ("主体可用，但系统实测复现出会影响真实使用的问题"
+                      + ("（中文论文导入乱码）" if has_encoding else "")
+                      + "；建议先修好这几条并复测，同一组样本会再跑一遍验证。")
     elif counts["critical"] or counts["major"]:
         conclusion = ("可以使用，但建议先把「阻断 / 严重」级条目处理完并复测；"
                       "其余「轻微」条目排期改进即可。")

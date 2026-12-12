@@ -57,7 +57,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
 
     # --- reviewers ----------------------------------------------------------
-    "reviewers": ["functional", "ui", "code", "security", "process"],
+    "reviewers": ["functional", "ui", "code", "security", "process",
+                 "runtime_probe"],
     "reviewer_backend": "mock",               # mock | llm
     "llm": {
         "model": "gpt-4o-mini",
@@ -77,6 +78,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "metrics": True,
         "security_scan": True,
         "semantic": True,                         # AST structural defect probes
+        "runtime_probe": True,                    # executable app-behaviour probes
     },
 }
 

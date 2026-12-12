@@ -18,7 +18,8 @@ import os
 from typing import Dict, List, Optional, Tuple
 
 from . import config as config_mod
-from .analyzers import code_metrics, process_features, security_scan, semantic_defects
+from .analyzers import (code_metrics, process_features, runtime_probe,
+                        security_scan, semantic_defects)
 from .aggregate import aggregate
 from .gates import evaluate_gates
 from .io import load_runtime_trace, load_tasks, load_work
@@ -55,7 +56,17 @@ def evaluate_work(
     runner = _make_runner(work_dir, work, cfg, base_url)
     task_results, task_ev = runner.run(work, tasks)
 
-    evidence = code_ev + sec_ev + sem_ev + [proc_ev] + task_ev
+    # ---- executable "try the program" probes -------------------------------------
+    # These replay the submitted code's own decode expressions and check the
+    # capabilities it claims.  Unlike task traces / screenshots, they do not
+    # depend on paperwork the author happened to attach.
+    if cfg.get("modalities", {}).get("runtime_probe", True):
+        probe_ev, probe_fd = runtime_probe.probe_work(work_dir, cfg, task_results)
+        analyzer_findings += probe_fd
+    else:
+        probe_ev = []
+
+    evidence = code_ev + sec_ev + sem_ev + probe_ev + [proc_ev] + task_ev
 
     # ---- reviewer ensemble -------------------------------------------------------
     ctx = ReviewContext(work=work, evidence=evidence,

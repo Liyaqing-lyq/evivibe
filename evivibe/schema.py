@@ -27,6 +27,7 @@ EVIDENCE_KINDS = [
     "version_history", # version / commit record
     "build_log",       # build or boot log
     "runtime_log",     # application runtime log
+    "runtime_probe",   # executable "try the program" probe result
     "human_label",     # expert / user label (ground truth)
 ]
 
