@@ -263,6 +263,14 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/works":
             self._json({"works": _discover_works(),
                         "tasks": _STATE["tasks"].replace("\\", "/")})
+        elif path == "/api/human-pr/records":
+            p = os.path.join(_STATE["base"], "data", "human_pr_records.json")
+            if os.path.isfile(p):
+                with open(p, "rb") as fh:
+                    self._send(200, fh.read(),
+                               "application/json; charset=utf-8")
+            else:
+                self._json({"error": "human PR records not found"}, 404)
         elif path.startswith("/api/practice/challenges"):
             from .practice import challenges as _ch
             diff = query.get("difficulty", [None])[0]
@@ -613,6 +621,84 @@ _PAGE = r"""<!DOCTYPE html>
   .card button { position: absolute; top: 18px; right: 20px; padding: 6px 14px; font-size: 12px; }
 
   /* ---------- result ---------- */
+  /* ---------- human PR records ---------- */
+  .hp { margin-top: 56px; }
+  .hp-head { display: flex; align-items: flex-end; justify-content: space-between;
+             gap: 20px; margin-bottom: 18px; }
+  .hp-head h2 { margin: 0; font-size: 17px; font-weight: 500; letter-spacing: -.02em; color: var(--ink); }
+  .hp-head p { margin: 6px 0 0; }
+  .hp-count { flex: 0 0 auto; font-size: 12px; color: var(--brand); background: var(--brand-soft);
+              border: 1px solid var(--line); border-radius: 980px; padding: 5px 12px;
+              font-variant-numeric: tabular-nums; }
+  .hp-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+  .hp-tools input, .hp-tools select { height: 36px; border-radius: 9px; border: 1px solid var(--line);
+       background: var(--surface); color: var(--ink); padding: 0 12px; font-size: 12.5px;
+       transition: border-color 220ms var(--ease), background 280ms var(--ease); }
+  .hp-tools input { flex: 1 1 260px; min-width: 180px; }
+  .hp-tools input::placeholder { color: var(--faint); }
+  .hp-tools input:focus, .hp-tools select:focus { border-color: var(--brand); outline: none; }
+  .hp-chips { display: flex; gap: 2px; padding: 3px; background: var(--surface-2); border-radius: 10px; }
+  .hp-chips button { border: 0; background: transparent; color: var(--muted); font-size: 12px;
+       padding: 6px 12px; border-radius: 8px; cursor: pointer;
+       transition: color 220ms var(--ease), background 220ms var(--ease); }
+  .hp-chips button.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 5px rgba(0,0,0,.18); }
+  .hp-list { display: grid; gap: 8px; }
+  .hp-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 18px; align-items: center;
+       background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+       padding: 14px 18px; cursor: pointer;
+       transition: transform 240ms var(--spring), border-color 240ms var(--ease), box-shadow 240ms var(--ease); }
+  .hp-row:hover { transform: translateY(-2px); border-color: var(--brand); box-shadow: var(--shadow-hover); }
+  .hp-row .t { font-size: 13.5px; font-weight: 500; color: var(--ink);
+       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hp-row .m { font-size: 11.5px; color: var(--muted); margin-top: 3px;
+       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hp-row .side { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+  .hp-tag { font-size: 11px; border-radius: 980px; padding: 3px 10px;
+       border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .hp-tag.hit { color: var(--ok); background: rgba(74,222,155,.10); border-color: transparent; }
+  .hp-tag.miss { color: var(--bad); background: rgba(255,122,110,.10); border-color: transparent; }
+  .hp-metrics { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hp-pager { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 18px; }
+  .hp-pager button { border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+       border-radius: 9px; padding: 7px 14px; font-size: 12px; cursor: pointer; }
+  .hp-pager button:disabled { opacity: .4; cursor: default; }
+  .hp-pager span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hp-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55);
+       backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+       display: flex; justify-content: flex-end; }
+  .hp-overlay[hidden] { display: none; }
+  .hp-drawer { width: min(640px, 100%); height: 100%; overflow-y: auto; background: var(--surface);
+       border-left: 1px solid var(--line); padding: 28px 30px 60px;
+       box-shadow: -20px 0 60px rgba(0,0,0,.35); animation: drawerIn 300ms var(--spring); }
+  @keyframes drawerIn { from { transform: translateX(28px); opacity: .6; } to { transform: none; opacity: 1; } }
+  .hp-drawer h3 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -.02em; line-height: 1.4; }
+  .hp-drawer .close { float: right; border: 1px solid var(--line); background: var(--surface-2);
+       color: var(--ink); border-radius: 9px; width: 32px; height: 32px;
+       cursor: pointer; font-size: 16px; line-height: 1; }
+  .hp-sec { margin-top: 26px; }
+  .hp-sec > h4 { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: var(--muted);
+       letter-spacing: .06em; text-transform: uppercase; }
+  .hp-kv { display: grid; grid-template-columns: 104px 1fr; gap: 6px 12px; font-size: 12.5px; }
+  .hp-kv dt { color: var(--muted); } .hp-kv dd { margin: 0; color: var(--ink); word-break: break-word; }
+  .hp-finding { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+       margin-bottom: 10px; background: var(--surface-2); }
+  .hp-finding .ft { font-size: 13px; font-weight: 500; color: var(--ink); }
+  .hp-finding .fm { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  .hp-finding .fd { font-size: 12.5px; margin-top: 9px; line-height: 1.7; }
+  .hp-code { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: var(--muted);
+       background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+       margin-top: 8px; white-space: pre-wrap; word-break: break-word; }
+  .hp-diff { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; white-space: pre-wrap;
+       word-break: break-word; border-radius: 8px; padding: 10px 12px; margin-top: 8px;
+       border: 1px solid var(--line); background: var(--bg); }
+  .hp-diff .del { color: var(--bad); } .hp-diff .add { color: var(--ok); }
+  .hp-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  @media (max-width: 620px) {
+    .hp-drawer { padding: 22px 18px 50px; }
+    .hp-row { grid-template-columns: 1fr; }
+    .hp-row .side { align-items: flex-start; flex-direction: row; }
+  }
+
   .result { margin-top: 52px; min-height: 160px; }
   .scorebox { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
               animation: viewIn 300ms var(--ease); }
@@ -858,6 +944,31 @@ _PAGE = r"""<!DOCTYPE html>
 
   <div class="cards" id="cards"><div class="hint">正在扫描作品目录…</div></div>
 
+  <section class="hp" id="hp">
+    <div class="hp-head">
+      <div>
+        <h2>人工 PR 评测记录</h2>
+        <p class="hint" id="hp-sub">正在载入…</p>
+      </div>
+      <span class="hp-count" id="hp-count"></span>
+    </div>
+    <div class="hp-tools">
+      <input id="hp-q" type="search" placeholder="搜索仓库 / PR 号 / 标题 / 意见关键词">
+      <select id="hp-repo"><option value="">全部仓库</option></select>
+      <div class="hp-chips" id="hp-chips">
+        <button data-hit="" class="active">全部</button>
+        <button data-hit="hit">命中人工改动</button>
+        <button data-hit="miss">未命中</button>
+      </div>
+    </div>
+    <div class="hp-list" id="hp-list"></div>
+    <div class="hp-pager" id="hp-pager"></div>
+  </section>
+
+  <div class="hp-overlay" id="hp-overlay" hidden>
+    <div class="hp-drawer" id="hp-drawer" role="dialog" aria-modal="true"></div>
+  </div>
+
   <div class="result" id="result">
     <div class="hint">选择作品后显示评测结果。</div>
   </div>
@@ -1013,6 +1124,205 @@ async function loadWorks() {
     el.appendChild(c);
     i++;
   }
+}
+
+// ---------- human PR records ----------
+const HP = { all: [], view: [], page: 1, size: 12, q: '', repo: '', hit: '' };
+
+async function loadHumanPR() {
+  const sub = document.getElementById('hp-sub');
+  try {
+    const res = await fetch('/api/human-pr/records', {cache: 'no-store'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    HP.all = d.records || [];
+    const m = d.meta || {};
+    sub.textContent = '按 base_sha 还原修改前源码后逐条评审 · ' + (m.repos || 0) +
+      ' 个仓库 · ' + (m.n_findings || 0) + ' 条评审意见 · 与人工真实改动逐条对照';
+    const sel = document.getElementById('hp-repo');
+    (m.repo_list || []).forEach(r => {
+      const o = document.createElement('option');
+      o.value = r; o.textContent = r; sel.appendChild(o);
+    });
+    document.getElementById('hp-count').textContent = HP.all.length + ' 条记录';
+    applyHP();
+  } catch (e) {
+    sub.textContent = '记录载入失败：' + e;
+    document.getElementById('hp-list').innerHTML =
+      '<div class="hint">无法读取 data/human_pr_records.json</div>';
+  }
+}
+
+function applyHP() {
+  const q = HP.q.trim().toLowerCase();
+  HP.view = HP.all.filter(r => {
+    const a = r.align || {};
+    if (HP.repo && r.repo !== HP.repo) return false;
+    if (HP.hit === 'hit' && !a.hit_removed) return false;
+    if (HP.hit === 'miss' && a.hit_removed) return false;
+    if (!q) return true;
+    const hay = [r.repo, r.pr, r.title, r.issue_title, r.issue_body]
+      .concat((r.findings || []).map(f => f.title + ' ' + f.category + ' ' + f.detail))
+      .join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
+  });
+  HP.page = 1;
+  renderHP();
+}
+
+function renderHP() {
+  const list = document.getElementById('hp-list');
+  const total = HP.view.length;
+  const pages = Math.max(1, Math.ceil(total / HP.size));
+  if (HP.page > pages) HP.page = pages;
+  const start = (HP.page - 1) * HP.size;
+  const rows = HP.view.slice(start, start + HP.size);
+  list.innerHTML = '';
+  if (!rows.length) list.innerHTML = '<div class="hint">没有符合条件的记录。</div>';
+  rows.forEach((r, i) => {
+    const a = r.align || {};
+    const hit = !!a.hit_removed;
+    const el = document.createElement('div');
+    el.className = 'hp-row enter';
+    el.style.setProperty('--d', (i * 18) + 'ms');
+    el.addEventListener('animationend', () => el.classList.remove('enter'), {once: true});
+    el.innerHTML = '<div><div class="t"></div><div class="m"></div></div>' +
+      '<div class="side"><span class="hp-tag ' + (hit ? 'hit' : 'miss') + '"></span>' +
+      '<div class="hp-metrics"></div></div>';
+    el.querySelector('.t').textContent = r.title || (r.repo + ' #' + r.pr);
+    el.querySelector('.m').textContent = r.repo + ' #' + r.pr + ' · ' +
+      (r.findings || []).length + ' 条意见 · ' + (a.category_top1 || a.category_intent || '-');
+    el.querySelector('.hp-tag').textContent = hit ? '命中人工改动' : '未命中';
+    el.querySelector('.hp-metrics').textContent =
+      '置信度 ' + (a.max_conf == null ? '-' : Number(a.max_conf).toFixed(2)) +
+      ' · 相似度 ' + (a.sim == null ? '-' : Number(a.sim).toFixed(2));
+    el.onclick = () => openHPDetail(r.id);
+    list.appendChild(el);
+  });
+  const pager = document.getElementById('hp-pager');
+  pager.innerHTML = '';
+  const prev = document.createElement('button');
+  prev.textContent = '上一页'; prev.disabled = HP.page <= 1;
+  prev.onclick = () => { HP.page--; renderHP(); };
+  const info = document.createElement('span');
+  info.textContent = HP.page + ' / ' + pages + ' · 共 ' + total + ' 条';
+  const next = document.createElement('button');
+  next.textContent = '下一页'; next.disabled = HP.page >= pages;
+  next.onclick = () => { HP.page++; renderHP(); };
+  pager.append(prev, info, next);
+}
+
+function hpBadge(text, cls) {
+  return '<span class="hp-tag ' + (cls || '') + '">' + esc(text) + '</span>';
+}
+function hpKV(rows) {
+  return '<dl class="hp-kv">' + rows.map(p =>
+    '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>').join('') + '</dl>';
+}
+
+function openHPDetail(id) {
+  const r = HP.all.find(x => x.id === id);
+  if (!r) return;
+  const a = r.align || {};
+  const sc = r.scope || {};
+  const H = [];
+  H.push('<button class="close" onclick="closeHPDetail()">×</button>');
+  H.push('<h3>' + esc(r.title || (r.repo + ' #' + r.pr)) + '</h3>');
+  H.push('<div class="hint">' + esc(r.repo) + ' #' + esc(r.pr) + ' · ' + esc(r.reviewer || '') + '</div>');
+  H.push('<div class="hp-badges">' +
+    hpBadge(a.hit_removed ? '命中人工改动' : '未命中', a.hit_removed ? 'hit' : 'miss') +
+    hpBadge('意见 ' + (r.findings || []).length + ' 条') +
+    hpBadge('证据绑定 ' + (r.findings || []).filter(f => f.bound).length + '/' + (r.findings || []).length) +
+    hpBadge('类别' + (a.category_match ? '匹配' : '不匹配'), a.category_match ? 'hit' : 'miss') +
+    hpBadge('相似度 ' + (a.sim == null ? '-' : Number(a.sim).toFixed(2))) +
+    '</div>');
+
+  H.push('<div class="hp-sec"><h4>PR 背景</h4>');
+  H.push(hpKV([
+    ['仓库', r.repo], ['PR', '#' + r.pr], ['旧版 SHA', (r.sha || '').slice(0, 12)],
+    ['标题', r.title], ['问题', r.issue_title || '（无）']
+  ]));
+  if (r.issue_body) H.push('<div class="hp-code">' + esc(r.issue_body) + '</div>');
+  H.push('</div>');
+
+  H.push('<div class="hp-sec"><h4>EviVibe 评审意见（' + (r.findings || []).length + ' 条）</h4>');
+  if (!(r.findings || []).length) H.push('<div class="hint">本次未产出评审意见。</div>');
+  (r.findings || []).forEach((f, i) => {
+    H.push('<div class="hp-finding">');
+    H.push('<div class="ft">' + (i + 1) + '. ' + esc(f.title) + '</div>');
+    H.push('<div class="fm">' + esc(f.severity) + ' · ' + esc(f.category) + ' · ' +
+      esc(f.file) + ':' + esc(f.line_start == null ? f.line : f.line_start) +
+      (f.line_end && f.line_end !== f.line_start ? '-' + esc(f.line_end) : '') +
+      ' · 置信度 ' + (f.confidence == null ? '-' : Number(f.confidence).toFixed(2)) +
+      ' · ' + (f.bound ? '证据已绑定' : '证据未绑定') + '</div>');
+    if (f.detail) H.push('<div class="fd">' + esc(f.detail) + '</div>');
+    if (f.evidence_snippet) H.push('<div class="hp-code">' + esc(f.evidence_snippet) + '</div>');
+    if (f.suggestion) H.push('<div class="fd">建议：' + esc(f.suggestion) + '</div>');
+    H.push('</div>');
+  });
+  H.push('</div>');
+
+  H.push('<div class="hp-sec"><h4>人工真实改动（对照基准）</h4>');
+  let any = false;
+  (r.files || []).forEach(f => {
+    (f.hunks || []).forEach(h => {
+      any = true;
+      H.push('<div class="fm">' + esc(f.path) + ' · 旧代码第 ' + esc(h.old_start) + ' 行</div>');
+      let s = '';
+      (h.removed || []).forEach(l => { s += '<span class="del">- ' + esc(l) + '</span>\n'; });
+      (h.added || []).forEach(l => { s += '<span class="add">+ ' + esc(l) + '</span>\n'; });
+      H.push('<div class="hp-diff">' + s + '</div>');
+    });
+  });
+  if (!any) H.push('<div class="hint">该条没有可还原的改动片段。</div>');
+  H.push('</div>');
+
+  H.push('<div class="hp-sec"><h4>对照结果与输入范围</h4>');
+  H.push(hpKV([
+    ['命中删除行', a.hit_removed ? '是' : '否'],
+    ['命中改动区', a.hit_hunk ? '是' : '否'],
+    ['首条即命中', a.top1_removed ? '是' : '否'],
+    ['意图类别', a.category_intent || '-'],
+    ['首条类别', a.category_top1 || '-'],
+    ['类别匹配', a.category_match ? '是' : '否'],
+    ['符号匹配', a.symbol_match ? '是' : '否'],
+    ['相似度', a.sim == null ? '-' : Number(a.sim).toFixed(3)],
+    ['最高置信度', a.max_conf == null ? '-' : Number(a.max_conf).toFixed(2)],
+    ['未绑定证据', a.n_unbound == null ? '-' : String(a.n_unbound)],
+    ['源文件 / 展示', (sc.n_source_files == null ? '-' : sc.n_source_files) + ' / ' + (sc.n_files_shown == null ? '-' : sc.n_files_shown)],
+    ['展示行数', sc.n_lines_shown == null ? '-' : sc.n_lines_shown],
+    ['降级窗口', sc.n_degraded == null ? '-' : sc.n_degraded]
+  ]));
+  if (r.rationale) H.push('<div class="hp-code">评审思路：' + esc(r.rationale) + '</div>');
+  H.push('</div>');
+
+  const drawer = document.getElementById('hp-drawer');
+  drawer.innerHTML = H.join('');
+  drawer.scrollTop = 0;
+  document.getElementById('hp-overlay').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeHPDetail() {
+  document.getElementById('hp-overlay').hidden = true;
+  document.body.style.overflow = '';
+}
+
+function bindHumanPR() {
+  document.getElementById('hp-q').addEventListener('input', e => { HP.q = e.target.value; applyHP(); });
+  document.getElementById('hp-repo').addEventListener('change', e => { HP.repo = e.target.value; applyHP(); });
+  document.getElementById('hp-chips').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    document.querySelectorAll('#hp-chips button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); HP.hit = b.dataset.hit; applyHP();
+  });
+  document.getElementById('hp-overlay').addEventListener('click', e => {
+    if (e.target.id === 'hp-overlay') closeHPDetail();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !document.getElementById('hp-overlay').hidden) closeHPDetail();
+  });
 }
 
 async function runEval(w, btn) {
@@ -1568,6 +1878,8 @@ function bindEditor() {
 initTheme();
 bindEditor();
 loadWorks();
+bindHumanPR();
+loadHumanPR();
 moveTabIndicator();
 window.addEventListener('resize', () => { moveTabIndicator(); moveFilterIndicator(); });
 window.addEventListener('load', () => { moveTabIndicator(); moveFilterIndicator(); });
@@ -1582,6 +1894,12 @@ if (initialWork) {
     const w = (d.works || []).find(x => x.id === initialWork);
     if (w) runEval(w, document.createElement('button'));
   });
+}
+const initialHP = initialParams.get('hp');
+if (initialHP) {
+  const tick = setInterval(() => {
+    if (HP.all.length) { clearInterval(tick); openHPDetail(initialHP); }
+  }, 120);
 }
 </script>
 </body>
