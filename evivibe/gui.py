@@ -368,6 +368,85 @@ def _plain_notes(work_id: str) -> dict:
         return {}
 
 
+def _feedback_segments() -> dict:
+    """Selectable feedback targets derived from saved evaluation reports.
+
+    Picking a paragraph is what fills the form: work id, finding id, title,
+    cited evidence and a sensible expected outcome are all derived from the
+    report instead of being typed by the user.
+    """
+    from .schema import EvaluationReport
+    out_dir = _STATE["out_dir"]
+    works: list[dict] = []
+    segments: list[dict] = []
+    if os.path.isdir(out_dir):
+        for name in sorted(os.listdir(out_dir)):
+            if not name.endswith(".json") or name.startswith("."):
+                continue
+            try:
+                with open(os.path.join(out_dir, name), encoding="utf-8") as fh:
+                    rep = EvaluationReport.from_dict(json.load(fh))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            wid = rep.work_id or os.path.splitext(name)[0]
+            works.append({"id": wid, "score": round(rep.weighted_score, 1),
+                          "status": rep.status})
+            coverage = round((rep.coverage or 0) * 100)
+            segments.append({
+                "id": wid + "|report|" + wid,
+                "work_id": wid, "kind": "report",
+                "finding_id": "report:" + wid,
+                "title": "整体结论与评分口径",
+                "label": "整体结论与评分口径",
+                "severity": "", "dimension": "",
+                "hint": "总分 %.1f · 证据覆盖率 %d%% · 归零前 %.1f" % (
+                    rep.weighted_score, coverage, rep.raw_weighted_score),
+                "evidence": "证据覆盖率 %d%% · 归零前原始分 %.1f" % (
+                    coverage, rep.raw_weighted_score),
+                "expected": "复核整体评分口径与证据覆盖率",
+            })
+            for g in rep.gates:
+                if g.passed:
+                    continue
+                explanation = next((x for x in (rep.gate_explanation or [])
+                                    if isinstance(x, dict)
+                                    and x.get("gate") == g.name), {})
+                why = " · ".join(
+                    str(x) for x in (explanation.get("label"),
+                                     explanation.get("what")) if x) or g.reason
+                gname = str(explanation.get("label") or g.name)
+                segments.append({
+                    "id": wid + "|gate|" + g.name,
+                    "work_id": wid, "kind": "gate",
+                    "finding_id": "gate:" + g.name,
+                    "title": "硬门槛拦截：" + gname,
+                    "label": "硬门槛拦截：" + gname,
+                    "severity": "", "dimension": "",
+                    "hint": why[:120],
+                    "evidence": ("；".join(g.evidence_ids) if g.evidence_ids
+                                 else str(explanation.get("what") or g.reason)[:120]),
+                    "expected": "复核这道门槛是否应该拦截",
+                })
+            for f in rep.findings:
+                loc = ", ".join(f.evidence_ids)
+                if not loc and (f.line_start or f.line_end):
+                    loc = "第 %s–%s 行" % (f.line_start, f.line_end)
+                if not loc and f.evidence_snippet:
+                    loc = f.evidence_snippet[:80]
+                segments.append({
+                    "id": wid + "|finding|" + f.id,
+                    "work_id": wid, "kind": "finding",
+                    "finding_id": f.id, "title": f.title,
+                    "label": f.title, "severity": f.severity,
+                    "dimension": f.dimension,
+                    "hint": (f.detail or "")[:120],
+                    "evidence": loc,
+                    "expected": "这一条应当撤销或降级",
+                })
+    return {"works": works, "segments": segments,
+            "count": len(segments)}
+
+
 _WAIT_QUESTIONS = [
     {"q": "一个明明能跑起来的作品，为什么报告里会是 0 分？",
      "a": "因为有几道必须先过的硬门槛：能不能启动、核心操作有没有留下记录。"
@@ -639,6 +718,8 @@ class _Handler(BaseHTTPRequestHandler):
                         "categories": feedback_mod.CATEGORIES,
                         "status_labels": feedback_mod.STATUS_LABELS,
                         "transitions": feedback_mod.ALLOWED_TRANSITIONS})
+        elif path == "/api/feedback/segments":
+            self._json(_feedback_segments())
         elif path == "/api/feedback/export":
             self._json(feedback_mod.FeedbackStore(
                 feedback_mod.default_path(_STATE["base"])).export_training(
@@ -1344,6 +1425,7 @@ _PAGE = r"""<!DOCTYPE html>
   .dispute-btn { border: 0; background: transparent; color: var(--brand);
                  font-size: 12px; cursor: pointer; padding: 1px 0; white-space: nowrap; }
   .dispute-btn:hover { text-decoration: underline; }
+  .finding-ops { display: flex; gap: 12px; flex: 0 0 auto; padding-top: 10px; }
   .dispute-badge { display: inline-block; margin-top: 8px; padding: 3px 10px;
                    border-radius: 8px; background: rgba(226,189,107,.12); color: var(--warn);
                    font-size: 11.5px; }
@@ -1692,6 +1774,27 @@ _PAGE = r"""<!DOCTYPE html>
   .fb-field textarea { min-height: 84px; resize: vertical; }
   .fb-field input:focus, .fb-field select:focus, .fb-field textarea:focus {
     outline: none; border-color: var(--brand); }
+  /* pick a paragraph first, the rest of the form fills itself */
+  .fb-seg-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .fb-seg-chip { border: 1px solid var(--line); background: var(--surface-2);
+    color: var(--muted); border-radius: 980px; padding: 5px 11px;
+    font-size: 11px; cursor: pointer; font-family: inherit;
+    transition: border-color .2s, color .2s, background .2s; }
+  .fb-seg-chip:hover { border-color: var(--brand); color: var(--ink); }
+  .fb-seg-chip.active { border-color: transparent; background: var(--brand-soft);
+    color: var(--brand); }
+  .fb-seg-chip b { font-weight: 500; margin-right: 4px; }
+  .fb-preset { border: 1px solid var(--line); border-left: 3px solid var(--brand);
+    border-radius: 11px; background: var(--surface-2); padding: 11px 13px;
+    margin: 0 0 14px; font-size: 11.5px; line-height: 1.75; }
+  .fb-preset .pt { font-size: 12.5px; color: var(--ink); font-weight: 500; }
+  .fb-preset .pk { color: var(--brand); }
+  .fb-preset .pm { color: var(--muted); }
+  .fb-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .fb-quick button { border: 1px solid var(--line); background: var(--surface-2);
+    color: var(--muted); border-radius: 980px; padding: 4px 10px;
+    font-size: 11px; cursor: pointer; font-family: inherit; }
+  .fb-quick button:hover { border-color: var(--brand); color: var(--ink); }
   .fb-item { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px;
     background: var(--surface); margin-bottom: 10px; }
   .fb-item .r1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -1998,17 +2101,27 @@ _PAGE = r"""<!DOCTYPE html>
     <div>
       <div class="fb-panel">
         <h3>提交一条反馈</h3>
-        <div class="fb-field"><label>作品 / 记录标识</label>
-          <input id="fb-work" placeholder="work_id 或 case_id"></div>
-        <div class="fb-field"><label>有问题的审计意见</label>
-          <input id="fb-finding" placeholder="意见标题或 finding_id"></div>
-        <div class="fb-field"><label>问题分类</label>
+        <div class="fb-field"><label>① 选择要反馈的段落</label>
+          <select id="fb-segment"><option value="">请选择作品与段落…</option></select>
+          <div class="fb-seg-list" id="fb-seg-list"></div>
+          <div class="hint" id="fb-seg-empty" hidden>还没有可反馈的段落，先去「作品评测」跑一次评测。</div>
+        </div>
+        <input type="hidden" id="fb-work">
+        <input type="hidden" id="fb-finding">
+        <input type="hidden" id="fb-finding-title">
+        <div class="fb-preset" id="fb-preset" hidden></div>
+        <div class="fb-field"><label>② 问题分类</label>
           <select id="fb-cat"></select></div>
-        <div class="fb-field"><label>哪里不对</label>
-          <textarea id="fb-reason" placeholder="例如：报告说找不到这个函数，但 utils/helper.py 第 42 行确实定义了它"></textarea></div>
-        <div class="fb-field"><label>反证 / 代码位置（可选）</label>
+        <div class="fb-field"><label>③ 哪里不对</label>
+          <textarea id="fb-reason" placeholder="例如：报告说找不到这个函数，但 utils/helper.py 第 42 行确实定义了它"></textarea>
+          <div class="fb-quick" id="fb-quick">
+            <button data-t="证据对不上">证据对不上</button>
+            <button data-t="探针误报">探针误报</button>
+            <button data-t="需求理解有偏差">需求理解有偏差</button>
+          </div></div>
+        <div class="fb-field"><label>反证 / 代码位置（已按段落填好，可改）</label>
           <input id="fb-counter" placeholder="文件路径、行号或证据 ID"></div>
-        <div class="fb-field"><label>你期望的结论（可选）</label>
+        <div class="fb-field"><label>你期望的结论（已按段落填好，可改）</label>
           <input id="fb-expected" placeholder="例如：这一条应当撤销"></div>
         <button class="btn-main" id="fb-send" onclick="submitFeedback()" style="width:100%">提交反馈</button>
         <div class="hint" id="fb-send-note" style="margin-top:10px"></div>
@@ -2086,7 +2199,7 @@ function switchTab(name) {
   moveTabIndicator();
   if (name === 'practice') { loadProgress(); loadChallenges(''); }
   if (name === 'compare') renderCompareList();
-  if (name === 'feedback') loadFeedback();
+  if (name === 'feedback') { loadFeedback(); loadFeedbackSegments(); }
 }
 
 // ---------- IP mascot + dialogue ----------
@@ -2345,12 +2458,17 @@ async function renderIPChat(r) {
   chat.innerHTML = html;
 }
 
-function openFeedbackFor(title, fid) {
+async function openFeedbackFor(title, fid) {
   goto('feedback');
-  document.getElementById('fb-finding').value = title || fid || '';
+  if (!FB_SEG.loaded) await loadFeedbackSegments();
   const r = window.__evivibeResult;
-  if (r) document.getElementById('fb-work').value = r.work_id || '';
+  preselectFeedbackSegment(r ? r.work_id : '', fid || title || '');
   document.getElementById('fb-reason').focus();
+}
+function openFeedbackByIdx(i) {
+  const r = window.__evivibeResult;
+  if (!r || !r.findings[i]) return;
+  openFeedbackFor(r.findings[i].title, r.findings[i].id);
 }
 
 // ---------- cleanup / trash bin ----------
@@ -2867,8 +2985,11 @@ function showResult(r) {
       '<span class="sev ' + esc(f.severity) + '"></span>[' + esc(f.dimension) +
       '] ' + esc(f.title) + ' <span class="hint">证据 ' +
       esc(f.evidence_ids.join(', ')) + '</span></div>' + badge + form +
-      '</div><button class="dispute-btn" onclick="toggleDispute(' + i + ')">' +
-      (d ? '补充' : '质疑') + '</button></li>';
+      '</div><div class="finding-ops">' +
+      '<button class="dispute-btn" onclick="toggleDispute(' + i + ')">' +
+      (d ? '补充' : '质疑') + '</button>' +
+      '<button class="dispute-btn" onclick="openFeedbackByIdx(' + i + ');return false">反馈</button>' +
+      '</div></li>';
   }).join('');
   let notes = [];
   if (r.note) {
@@ -2899,6 +3020,7 @@ function showResult(r) {
       '<span class="hint">独立 HTML 页面 · 雷达图 / 门槛 / 缺陷 / 证据链 / 客户版通俗说明</span></span>' +
       '<span class="rl-go">↗</span></a>';
   renderIPChat(r);
+  loadFeedbackSegments();   // a new report adds new selectable paragraphs
   // The result block sits below the 492-row human-PR table; bring it into view.
   requestAnimationFrame(() => {
     const el = document.getElementById('result-head');
@@ -2982,6 +3104,125 @@ function renderCompareList() {
       renderCompareList(); });
   }
 }
+
+// ---------- feedback segment picker ----------
+// Choose a paragraph from a saved report; every other field is derived from it.
+const FB_SEG = {works: [], segments: [], loaded: false, current: null};
+const SEG_KIND = {finding:'意见', gate:'门槛', report:'整体'};
+const SEG_KIND_LONG = {finding:'审计意见', gate:'硬门槛', report:'整体结论'};
+
+let SEG_LOADING = null;
+function loadFeedbackSegments() {
+  if (SEG_LOADING) return SEG_LOADING;
+  SEG_LOADING = _fetchFeedbackSegments().finally(() => { SEG_LOADING = null; });
+  return SEG_LOADING;
+}
+async function _fetchFeedbackSegments() {
+  try {
+    const d = await (await fetch('/api/feedback/segments', {cache:'no-store'})).json();
+    FB_SEG.works = d.works || []; FB_SEG.segments = d.segments || [];
+  } catch (e) { FB_SEG.works = []; FB_SEG.segments = []; }
+  FB_SEG.loaded = true;
+  renderSegmentOptions();
+}
+function renderSegmentOptions() {
+  const sel = document.getElementById('fb-segment');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">请选择作品与段落…</option>';
+  (FB_SEG.works || []).forEach(w => {
+    const g = document.createElement('optgroup');
+    g.label = w.id + ' · ' + w.score + ' 分';
+    (FB_SEG.segments || []).filter(s => s.work_id === w.id).forEach(s => {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = (SEG_KIND[s.kind] || '段落') + ' · ' + s.label;
+      g.appendChild(o);
+    });
+    if (g.children.length) sel.appendChild(g);
+  });
+  document.getElementById('fb-seg-empty').hidden = (FB_SEG.segments || []).length > 0;
+  if (prev && (FB_SEG.segments || []).some(s => s.id === prev)) sel.value = prev;
+  renderSegmentChips();
+}
+function renderSegmentChips() {
+  const el = document.getElementById('fb-seg-list');
+  const sel = document.getElementById('fb-segment');
+  let wid = FB_SEG.current && FB_SEG.current.work_id;
+  if (!wid && sel.value) {
+    const s = (FB_SEG.segments || []).find(x => x.id === sel.value);
+    if (s) wid = s.work_id;
+  }
+  if (!wid && FB_SEG.works.length) wid = FB_SEG.works[0].id;
+  const list = (FB_SEG.segments || []).filter(s => s.work_id === wid);
+  el.innerHTML = list.map(s => {
+    const t = s.label.length > 20 ? s.label.slice(0, 20) + '…' : s.label;
+    return '<button class="fb-seg-chip' + (sel.value === s.id ? ' active' : '') +
+      '" data-id="' + esc(s.id) + '"><b>' + (SEG_KIND[s.kind] || '') + '</b>' +
+      esc(t) + '</button>';
+  }).join('');
+}
+function selectFeedbackSegment(id, opts) {
+  opts = opts || {};
+  const s = (FB_SEG.segments || []).find(x => x.id === id);
+  const preset = document.getElementById('fb-preset');
+  if (!s) {
+    FB_SEG.current = null;
+    ['fb-work','fb-finding','fb-finding-title'].forEach(k =>
+      document.getElementById(k).value = '');
+    preset.hidden = true;
+    renderSegmentChips();
+    return null;
+  }
+  FB_SEG.current = s;
+  document.getElementById('fb-segment').value = s.id;
+  document.getElementById('fb-work').value = s.work_id;
+  document.getElementById('fb-finding').value = s.finding_id;
+  document.getElementById('fb-finding-title').value = s.title;
+  document.getElementById('fb-counter').value = s.evidence || '';
+  document.getElementById('fb-expected').value = s.expected || '';
+  preset.innerHTML = '<div class="pt">' + esc(s.title) + '</div>' +
+    '<div class="pk">' + (SEG_KIND_LONG[s.kind] || '段落') + ' · ' + esc(s.work_id) + '</div>' +
+    '<div class="pm">意见 ID：' + esc(s.finding_id) +
+    (s.severity ? ' · 严重度 ' + esc(s.severity) : '') +
+    (s.dimension ? ' · 维度 ' + esc(s.dimension) : '') +
+    (s.hint ? '<br>' + esc(s.hint) : '') +
+    '<br>下面两栏已按这个段落预填，可以改；「哪里不对」写一句就行。</div>';
+  preset.hidden = false;
+  renderSegmentChips();
+  if (opts.focus !== false) document.getElementById('fb-reason').focus();
+  return s;
+}
+function preselectFeedbackSegment(workId, key) {
+  const segs = FB_SEG.segments || [];
+  let s = segs.find(x => x.work_id === workId &&
+    (x.finding_id === key || x.title === key));
+  if (!s) s = segs.find(x => x.finding_id === key || x.title === key);
+  if (!s) s = segs.find(x => x.work_id === workId);
+  if (s) selectFeedbackSegment(s.id);
+  return !!s;
+}
+document.getElementById('fb-segment').addEventListener('change', e =>
+  selectFeedbackSegment(e.target.value));
+document.getElementById('fb-seg-list').addEventListener('click', e => {
+  const b = e.target.closest('.fb-seg-chip');
+  if (b) selectFeedbackSegment(b.dataset.id);
+});
+document.getElementById('fb-quick').addEventListener('click', e => {
+  const b = e.target.closest('button[data-t]');
+  if (!b) return;
+  const el = document.getElementById('fb-reason');
+  const starters = {
+    '证据对不上': '这条意见引用的证据和实际代码对不上：',
+    '探针误报': '这次实测探针的判断不成立，因为：',
+    '需求理解有偏差': '这条意见误解了作品要解决的问题：'
+  };
+  const starter = starters[b.dataset.t];
+  const cur = el.value.trim();
+  if (cur.indexOf(starter) < 0) {
+    el.value = (cur ? cur + '\n' : '') + starter;
+  }
+  el.focus();
+});
 
 // ---------- feedback loop ----------
 const FB = {cats:{}, labels:{}, transitions:{}, loaded:false};
@@ -3067,7 +3308,8 @@ async function submitFeedback() {
   const body = {
     work_id: document.getElementById('fb-work').value.trim(),
     finding_id: document.getElementById('fb-finding').value.trim() || 'manual-' + Date.now(),
-    finding_title: document.getElementById('fb-finding').value.trim(),
+    finding_title: document.getElementById('fb-finding-title').value.trim() ||
+      document.getElementById('fb-finding').value.trim(),
     category: document.getElementById('fb-cat').value,
     reason: document.getElementById('fb-reason').value.trim(),
     counter_evidence: document.getElementById('fb-counter').value.trim(),
@@ -3075,7 +3317,9 @@ async function submitFeedback() {
     source: 'ip-sidebar'
   };
   if (!body.work_id || !body.reason) {
-    note.textContent = '请填写作品标识和「哪里不对」。'; return;
+    note.textContent = (!body.work_id ? '请先在上方选一个反馈段落。' : '') +
+      (!body.reason ? '还请写一句「哪里不对」。' : '');
+    return;
   }
   note.textContent = '提交中…';
   try {
@@ -3600,8 +3844,7 @@ if (initialParams.get('tab') === 'practice') goto('practice');
 if (initialParams.get('feedback') === '1') {
   goto('feedback');
   const pre = initialParams.get('finding');
-  if (pre) document.getElementById('fb-finding').value = pre;
-  loadFeedback();
+  if (pre) loadFeedbackSegments().then(() => preselectFeedbackSegment('', pre));
 }
 if (initialParams.get('compare') === '1') goto('compare');
 const initialChallenge = initialParams.get('challenge');
