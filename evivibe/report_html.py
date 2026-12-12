@@ -181,8 +181,8 @@ def _validity_html(report) -> str:
     detail = getattr(report, "coverage_detail", {}) or {}
     if not detail and cov == 0:
         return ('<div class="validity"><div class="vrow">'
-                '这是历史报告，生成于「证据覆盖率」口径引入之前；源作品目录已不在，'
-                '保留原始评测结果，未重新计算分数。</div></div>')
+                '本报告保留原始评测结果；源作品已不在，未按新版口径重新计算分数，'
+                '因此不展示证据覆盖率。</div></div>')
     obs = float(getattr(report, "observed_score", 0) or 0)
     raw = float(getattr(report, "raw_weighted_score", 0) or 0)
     prior = detail.get("unknown_dimension_prior", 70)
@@ -202,10 +202,6 @@ def _validity_html(report) -> str:
         lines.append('<div class="vrow"><b>未覆盖维度</b> '
                      + "、".join(html.escape(_DIM_LABELS.get(d, d)) for d in uncovered)
                      + f'：按 {prior} 分保守假设计入，不按「默认优秀」给分。</div>')
-    if getattr(report, "sample_kind", "") == "builtin":
-        lines.append('<div class="vrow warn">这是系统自带校准样例，'
-                     '按探针与任务清单构造，高分不代表泛化质量，不参与横向排名。</div>')
-
     for e in (getattr(report, "gate_explanation", []) or []):
         lines.append(
             f'<div class="vexp"><b>为什么归零 · {html.escape(str(e.get("label", "")))}</b>'

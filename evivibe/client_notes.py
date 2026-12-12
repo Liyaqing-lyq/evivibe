@@ -544,8 +544,6 @@ def _overall(report) -> dict:
         impact += (f" 注意：本次只有 {cov * 100:.0f}% 的评分权重有实际证据，"
                    "其余维度按保守假设计入，因此这个分数可信度有限；"
                    "补上真实运行记录后重新评测会更准确。")
-    if str(_get(report, "sample_kind", "")) == "builtin":
-        impact += " 另外这是系统自带校准样例，按探针与任务清单构造，不参与横向排名。"
     return {
         # Keep 4 decimals: rounding to 2 first would turn 76.0515 into
         # 76.05, which formats as "76.0" and contradicts the report's "76.1".
