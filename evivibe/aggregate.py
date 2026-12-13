@@ -141,7 +141,8 @@ _STRONG_BEHAVIOURAL = {
 _DIM_EVIDENCE_KINDS = {
     "functionality": {"task_log", "task_step", "dom", "runtime_log",
                       "runtime_probe", "build_log", "work_fingerprint"},
-    "ux": {"task_log", "task_step", "dom", "screenshot"},
+    "ux": {"task_log", "task_step", "dom", "screenshot",
+           "interaction_scan"},
     "visual": {"screenshot", "dom"},
     "reliability": {"task_log", "runtime_log", "runtime_probe", "build_log"},
     "security": {"static_scan", "runtime_probe", "runtime_log"},
@@ -403,6 +404,20 @@ def aggregate(
     sig_digest = hashlib.sha256(
         json.dumps(signature, sort_keys=True).encode()).hexdigest()[:12]
 
+    # Say how each dimension can be observed, so a reader can tell a real
+    # measurement from material inspection from a dimension with no probe.
+    observation = {}
+    for d in DIMENSIONS:
+        kind = dim_scores[d].score_kind
+        if kind == "measured":
+            observation[d] = "运行实测"
+        elif kind == "material":
+            observation[d] = "材料/结构检查"
+        elif not _DIM_EVIDENCE_KINDS.get(d):
+            observation[d] = "无自动观测手段（故意留白）"
+        else:
+            observation[d] = "本次无证据（需补材料或运行记录）"
+
     report = EvaluationReport(
         work_id=work_id,
         gates=gates,
@@ -443,6 +458,7 @@ def aggregate(
                 1 for e in evidence if e.kind in _BEHAVIOURAL_KINDS),
             "review_scope": (submission_profile or {}).get("review_scope", ""),
             "comparable": (submission_profile or {}).get("comparable", True),
+            "dimension_observation": observation,
         },
         gate_explanation=_gate_explanations(
             gates, evidence, all_findings, task_results, raw),

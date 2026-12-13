@@ -121,8 +121,18 @@ class UIReviewer(Reviewer):
 
     def review(self, ctx: ReviewContext) -> ReviewResult:
         findings: List[Finding] = []
+        # Adopt the structural ux probe's evidence-bound findings.  Without
+        # this, ux is observable only when the author attaches screenshots or
+        # a runtime trace, and an absent trace looks like an absent dimension.
+        adopted = ([f for f in ctx.analyzer_findings
+                    if f.reviewer == "interaction_probe"]
+                   if ctx.allows("interaction_probe") else [])
+        findings.extend(Finding(
+            dimension=f.dimension, severity=f.severity, title=f.title,
+            detail=f.detail, evidence_ids=f.evidence_ids,
+            confidence=f.confidence, reviewer=self.name) for f in adopted)
         if not ctx.allows("screenshot"):
-            return self._result([], "screenshot modality disabled (ablation)")
+            return self._result(findings, "screenshot modality disabled (ablation)")
 
         shots = ctx.evidence_of("screenshot")
         doms = ctx.evidence_of("dom")

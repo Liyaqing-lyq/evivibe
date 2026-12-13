@@ -79,6 +79,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "security_scan": True,
         "semantic": True,                         # AST structural defect probes
         "runtime_probe": True,                    # executable app-behaviour probes
+        "interaction_probe": True,                # structural ux accessibility checks
     },
 }
 

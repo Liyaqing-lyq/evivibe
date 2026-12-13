@@ -236,6 +236,15 @@ def _validity_html(report) -> str:
         f'<b>旧口径对照</b> {raw:.1f}（默认优秀填充，已弃用，非本次得分） · '
         f'<b>本次总分口径</b> {html.escape(str(fmt))}</div>',
     ]
+    obs_map = detail.get("dimension_observation") or {}
+    if obs_map:
+        grouped: Dict[str, List[str]] = {}
+        for d, mode in obs_map.items():
+            grouped.setdefault(str(mode), []).append(_DIM_LABELS.get(d, d))
+        parts = [html.escape(mode) + "：" + "、".join(html.escape(n) for n in names)
+                 for mode, names in grouped.items()]
+        lines.append('<div class="vrow"><b>维度观测方式</b> '
+                     + "；".join(parts) + '</div>')
     if uncovered:
         lines.append('<div class="vrow"><b>未覆盖维度</b> '
                      + "、".join(html.escape(_DIM_LABELS.get(d, d)) for d in uncovered)

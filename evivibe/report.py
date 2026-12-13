@@ -49,6 +49,17 @@ def render_markdown(report: EvaluationReport) -> str:
         if profile.get("comparable") is False:
             lines.append("> 该口径与源码目录口径的分数不可直接横向比较。")
         lines.append("")
+    obs_map = (getattr(report, "coverage_detail", {}) or {}).get(
+        "dimension_observation") or {}
+    if obs_map:
+        grouped: Dict[str, List[str]] = {}
+        for dim, mode in obs_map.items():
+            grouped.setdefault(str(mode), []).append(
+                DIMENSION_LABELS.get(dim, dim))
+        lines.append("> **维度观测方式**："
+                     + "；".join(f"{mode}：{'、'.join(names)}"
+                                for mode, names in grouped.items()))
+        lines.append("")
 
     # ---- gates ------------------------------------------------------------
     lines.append("## 1. Risk checks (no longer override the total score)")

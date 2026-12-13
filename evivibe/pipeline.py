@@ -18,9 +18,9 @@ import os
 from typing import Dict, List, Optional, Tuple
 
 from . import config as config_mod
-from .analyzers import (code_metrics, process_features, runtime_probe,
-                        security_scan, semantic_defects, submission_profile,
-                        work_fingerprint)
+from .analyzers import (code_metrics, interaction_probe, process_features,
+                        runtime_probe, security_scan, semantic_defects,
+                        submission_profile, work_fingerprint)
 from .aggregate import aggregate
 from .gates import evaluate_gates
 from .io import load_runtime_trace, load_tasks, load_work
@@ -111,6 +111,14 @@ def evaluate_work(
     else:
         fp_ev = []
 
+    # Structural interaction checks give ux a real observation channel that
+    # does not depend on the author attaching screenshots or a runtime trace.
+    if cfg.get("modalities", {}).get("interaction_probe", True):
+        inter_ev, inter_fd = interaction_probe.probe_interaction(work_dir, cfg)
+        analyzer_findings += inter_fd
+    else:
+        inter_ev = []
+
     scope_ev, scope_fd = _scope_note(work_dir, profile)
     if scope_ev:
         # With no source of its own, "no dependency manifest" / "low comment
@@ -123,8 +131,8 @@ def evaluate_work(
                                                    "security_scan")]
     analyzer_findings += scope_fd
 
-    evidence = (code_ev + sec_ev + sem_ev + probe_ev + fp_ev + scope_ev
-                + [proc_ev] + task_ev)
+    evidence = (code_ev + sec_ev + sem_ev + probe_ev + fp_ev + inter_ev
+                + scope_ev + [proc_ev] + task_ev)
 
     # ---- reviewer ensemble -------------------------------------------------------
     ctx = ReviewContext(work=work, evidence=evidence,

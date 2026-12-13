@@ -30,7 +30,8 @@ _SKIP_DIRS = {".trash", "node_modules", ".git", "__pycache__", ".venv",
               # package are not example works: shipping them would seed a
               # stale copy of the docs and a misleading sample into every
               # fresh install.
-              "bundle", "_internal", "EviVibe-Data", "EviVibe-试用版"}
+              "bundle", "_internal", "EviVibe-Data", "EviVibe-试用版",
+              "EviVibe-源码自评包"}
 _SKIP_EXT = {".wasm", ".gz", ".mp3", ".mp4", ".pdf", ".zip", ".7z",
              ".rar", ".lockb", ".pyc"}
 _MAX_FILE = 2 * 1024 * 1024
