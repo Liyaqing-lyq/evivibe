@@ -62,7 +62,9 @@ def render_html(report: EvaluationReport,
     """
     # dimension_scores: Dict[str, DimensionScore] -> flat Dict[str, float]
     dims = {k: v.score for k, v in report.dimension_scores.items()}
-    radar = _radar_svg(dims)
+    covered = {k for k, v in report.dimension_scores.items()
+               if getattr(v, "score_kind", "measured") != "baseline"}
+    radar = _radar_svg(dims, covered)
     gates = _gates_html(report)
     by_finding = _dispute_index(disputes)
     findings = _findings_html(report, by_finding)
@@ -108,9 +110,14 @@ def _fmt_time(epoch: float) -> str:
         epoch, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def _radar_svg(dims: Dict[str, float]) -> str:
-    """Eight-axis radar chart as inline SVG (no JS)."""
+def _radar_svg(dims: Dict[str, float], covered: set | None = None) -> str:
+    """Eight-axis radar chart (no JS). Only observed axes carry a data point.
+
+    An unobserved axis is drawn as an empty ring at the outer edge: showing a
+    value there would invent evidence the review never collected.
+    """
     labels = list(_DIM_LABELS.keys())
+    covered = covered if covered is not None else set(labels)
     n = len(labels)
     cx, cy, R = 190, 190, 130
 
@@ -130,9 +137,25 @@ def _radar_svg(dims: Dict[str, float]) -> str:
         f'y2="{pt(i, 100).split(",")[1]}" stroke="#d2d2d7" '
         f'stroke-width="0.5"/>' for i in range(n))
 
-    data = "".join(
-        f'<polygon points="{" ".join(pt(i, dims.get(l, 0)) for i, l in enumerate(labels))}" '
-        f'fill="rgba(0,113,227,0.14)" stroke="#0071e3" stroke-width="2"/>')
+    observed = [i for i, l in enumerate(labels) if l in covered]
+    if len(observed) >= 2:
+        poly = " ".join(pt(i, dims.get(labels[i], 0)) for i in observed)
+        data = (f'<polyline points="{poly}" fill="none" '
+                f'stroke="#0071e3" stroke-width="2"/>')
+        data += "".join(
+            f'<circle cx="{pt(i, dims.get(labels[i], 0)).split(",")[0]}" '
+            f'cy="{pt(i, dims.get(labels[i], 0)).split(",")[1]}" r="3" '
+            f'fill="#0071e3"/>' for i in observed)
+    elif observed:
+        x, y = pt(observed[0], dims.get(labels[observed[0]], 0)).split(",")
+        data = f'<circle cx="{x}" cy="{y}" r="3" fill="#0071e3"/>'
+    else:
+        data = ""
+    empty_rings = "".join(
+        f'<circle cx="{pt(i, 100).split(",")[0]}" '
+        f'cy="{pt(i, 100).split(",")[1]}" r="4" fill="none" '
+        f'stroke="#9b9ba1" stroke-width="1"/>'
+        for i, l in enumerate(labels) if l not in covered)
 
     labs = ""
     for i, key in enumerate(labels):
@@ -144,13 +167,14 @@ def _radar_svg(dims: Dict[str, float]) -> str:
             anchor = "start"
         elif math.cos(ang) < -0.3:
             anchor = "end"
-        val = dims.get(key, 0)
+        shown = f'{dims.get(key, 0):.0f}' if key in covered else "—"
         labs += (f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anchor}" '
                  f'font-size="12" fill="#1d1d1f" dominant-baseline="central">'
-                 f'{_DIM_LABELS[key]} <tspan fill="#6e6e73">{val:.0f}</tspan></text>')
+                 f'{_DIM_LABELS[key]} <tspan fill="#6e6e73">{shown}</tspan></text>')
 
     return (f'<svg viewBox="0 0 380 380" width="380" height="380" '
-            f'role="img" aria-label="八维质量雷达图">{rings}{spokes}{data}{labs}</svg>')
+            f'role="img" aria-label="八维质量雷达图，仅连接已观测维度，'
+            f'未覆盖维度以空心圈标示">{rings}{spokes}{data}{empty_rings}{labs}</svg>')
 
 
 def _dim_rows_html(dims: Dict[str, float], report) -> str:
@@ -161,19 +185,22 @@ def _dim_rows_html(dims: Dict[str, float], report) -> str:
         kind = getattr(ds, "score_kind", "measured") if ds else "baseline"
         if kind == "baseline":
             color, tag = "#9b9ba1", '<span class="uncov">未覆盖</span>'
+            shown, width = "—", 0.0
         elif kind == "material":
             color = ("#1d8a5e" if v >= 75 else "#9a6b12" if v >= 50
                      else "#d2443b")
             tag = '<span class="mat">材料证据</span>'
+            shown, width = f"{v:.1f}", v
         else:
             color = ("#1d8a5e" if v >= 75 else "#9a6b12" if v >= 50
                      else "#d2443b")
             tag = '<span class="meas">实测</span>'
+            shown, width = f"{v:.1f}", v
         rows.append(
             f'<tr><td class="dl">{label}{tag}</td>'
-            f'<td class="dv" style="color:{color}">{v:.1f}</td>'
+            f'<td class="dv" style="color:{color}">{shown}</td>'
             f'<td class="dbar"><div class="bar"><div class="bar-fill" '
-            f'style="width:{v:.1f}%;background:{color}"></div></div></td></tr>')
+            f'style="width:{width:.1f}%;background:{color}"></div></div></td></tr>')
     return "".join(rows)
 
 
@@ -191,7 +218,7 @@ def _validity_html(report) -> str:
     measured = detail.get("measured_dimensions", [])
     uncovered = detail.get("uncovered_dimensions", [])
     fmt = detail.get("score_formula",
-                     f"{cov:.2f}×实测分 + {1 - cov:.2f}×未观测保守分 {prior}")
+                     f"{cov:.2f}×实测分 + {1 - cov:.2f}×保守先验 {prior:.0f}")
     profile = getattr(report, "submission_profile", {}) or {}
     lines = []
     if profile:
@@ -206,13 +233,18 @@ def _validity_html(report) -> str:
         f'（{len(measured)}/8 个维度有证据，'
         f'其中 {detail.get("behavioural_coverage", 0) * 100:.0f}% 的权重来自真实运行/交互证据）</div>',
         f'<div class="vrow"><b>实测维度分</b> {obs:.1f} · '
-        f'<b>未收缩原始加权分</b> {raw:.1f} · '
+        f'<b>旧口径对照</b> {raw:.1f}（默认优秀填充，已弃用，非本次得分） · '
         f'<b>本次总分口径</b> {html.escape(str(fmt))}</div>',
     ]
     if uncovered:
         lines.append('<div class="vrow"><b>未覆盖维度</b> '
                      + "、".join(html.escape(_DIM_LABELS.get(d, d)) for d in uncovered)
-                     + f'：按 {prior} 分保守假设计入，不按「默认优秀」给分。</div>')
+                     + f'：本次不单独给分，得分表显示为「—」；总分按「覆盖率×实测分 + '
+                       f'(1−覆盖率)×保守先验 {prior:.0f}」收缩，'
+                       f'{prior:.0f} 是先验参数，不是这些维度的得分。</div>')
+        if detail.get("baseline_note"):
+            lines.append('<div class="vrow"><b>维度分口径</b> '
+                         + html.escape(str(detail["baseline_note"])) + '</div>')
         lines.append('<div class="vrow">本分数是证据受限条件下的保守下界，'
                      '不构成质量上限判断；补齐源码或运行记录后复测可更新结论。</div>')
     for e in (getattr(report, "gate_explanation", []) or []):
@@ -220,7 +252,7 @@ def _validity_html(report) -> str:
             f'<div class="vexp"><b>风险说明 · {html.escape(str(e.get("label", "")))}</b>'
             f'<div>需要关注的是：{html.escape(str(e.get("what", "")))}</div>'
             f'<div>{html.escape(str(e.get("why_zero", "")))}'
-            f' 未收缩原始加权分为 {html.escape(str(e.get("raw_score", "")))} 分。</div>'
+            f' 旧口径对照分为 {html.escape(str(e.get("raw_score", "")))} 分。</div>'
             f'<div>怎么改：{html.escape(str(e.get("fix", "")))}</div></div>')
     return '<div class="validity">' + "".join(lines) + "</div>"
 

@@ -291,7 +291,8 @@ def _eval_one(work_dir: str, static_only: bool = False) -> dict:
         "gates": [{"name": g.name, "passed": g.passed,
                    "reason": g.reason} for g in report.gates],
         "dimension_scores": {
-            k: round(v.score, 1)
+            k: (round(v.score, 1)
+                if getattr(v, "score_kind", "measured") != "baseline" else None)
             for k, v in report.dimension_scores.items()},
         "html_url": f"/report/{report.work_id}.html",
     }
@@ -444,9 +445,9 @@ def _feedback_segments() -> dict:
                 "title": "整体结论与评分口径",
                 "label": "整体结论与评分口径",
                 "severity": "", "dimension": "",
-                "hint": "总分 %.1f · 证据覆盖率 %d%% · 未收缩原始分 %.1f" % (
+                "hint": "总分 %.1f · 证据覆盖率 %d%% · 旧口径对照分 %.1f" % (
                     rep.weighted_score, coverage, rep.raw_weighted_score),
-                "evidence": "证据覆盖率 %d%% · 未收缩原始加权分 %.1f" % (
+                "evidence": "证据覆盖率 %d%% · 旧口径对照分 %.1f" % (
                     coverage, rep.raw_weighted_score),
                 "expected": "复核整体评分口径与证据覆盖率",
             })
@@ -3007,7 +3008,8 @@ function showResult(r) {
     '<span class="gate ' + (g.passed ? 'pass' : 'fail') + '">' +
     g.name + (g.passed ? ' 通过' : ' 需关注') + '</span>').join('');
   let dims = Object.entries(r.dimension_scores).map(([k, v]) =>
-    '<span class="dim">' + k + ' <b>' + v + '</b></span>').join('');
+    '<span class="dim">' + k + ' <b>' + (v == null ? '—' : v) + '</b>' +
+    (v == null ? '<span class="hint">未覆盖</span>' : '') + '</span>').join('');
   const disputes = {};
   (r.disputes || []).forEach(d => { disputes[d.finding_id] = d; });
   const contested = Object.keys(disputes).length;

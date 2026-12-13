@@ -568,8 +568,8 @@ def _overall(report) -> dict:
     cov = float(_get(report, "coverage", 0) or 0)
     if status == "accepted" and 0 < cov < 0.5:
         impact += (f" 注意：本次只有 {cov * 100:.0f}% 的评分权重有实际证据，"
-                   "其余维度按保守假设计入，因此这个分数可信度有限；"
-                   "补上真实运行记录后重新评测会更准确。")
+                   "其余维度没有证据、不单独给分，总分按保守先验收缩，"
+                   "因此这个分数可信度有限；补上真实运行记录后重新评测会更准确。")
     return {
         # Keep 4 decimals: rounding to 2 first would turn 76.0515 into
         # 76.05, which formats as "76.0" and contradicts the report's "76.1".
@@ -579,8 +579,9 @@ def _overall(report) -> dict:
         "explain": explain,
         "impact": impact,
         "action": action,
-        "note": "分数由 8 个方面按不同权重合成；没有实际证据的维度按保守假设计入，"
-                "衡量的是有多少证据能证明作品好用。",
+        "note": "分数按有证据的维度加权，再按证据覆盖率向保守先验收缩；"
+                "没有证据的维度不单独给分。它衡量的是「现有证据能支持到什么程度」"
+                "，不是对全部方面的完整打分。",
         "coverage": round(float(_get(report, "coverage", 0) or 0), 4),
         "observed_score": round(float(_get(report, "observed_score", 0) or 0), 2),
         "raw_weighted_score": round(float(_get(report, "raw_weighted_score", 0) or 0), 2),
@@ -598,10 +599,23 @@ def build_notes(report, background: str = "", scope_note: str = "") -> dict:
     for key, label in _DIM_LABELS.items():
         ds = (_get(report, "dimension_scores", {}) or {}).get(key)
         v = float(_get(ds, "score", 0) or 0) if ds else 0.0
-        explain, impact, action = _DIM_TEXT[key][_band(v)]
-        dims.append({"key": key, "label": label, "score": round(v, 1),
-                    "band": _band(v), "explain": explain,
-                    "impact": impact, "action": action})
+        covered = bool(ds) and str(
+            _get(ds, "score_kind", "measured")) != "baseline"
+        if covered:
+            explain, impact, action = _DIM_TEXT[key][_band(v)]
+            dims.append({"key": key, "label": label, "score": round(v, 1),
+                        "score_text": f"{v:.1f} 分", "band": _band(v),
+                        "covered": True, "explain": explain,
+                        "impact": impact, "action": action})
+        else:
+            # No evidence means no verdict.  Using the high-band text here
+            # would praise a dimension that was never observed.
+            dims.append({"key": key, "label": label, "score": None,
+                        "score_text": "未覆盖", "band": "uncovered",
+                        "covered": False,
+                        "explain": "本次没有拿到能评价这一方面的证据，因此不给分，也不下结论。",
+                        "impact": "这一方面好不好目前无法判断；总分里它按保守先验处理，不代表已经测过。",
+                        "action": "补齐这一方面的运行记录、截图或源码后重新评测，才能给出分数。"})
 
     gates = []
     exp_by_gate = {str(e.get("gate", "")): e
@@ -892,11 +906,12 @@ def render_addendum_html(notes: dict) -> str:
              '<span class="cv-n">4</span>八个方面逐项说明</div>')
     p.append('<p class="cv-lead" style="margin-bottom:12px">'
              '上半部分的雷达图和得分表，说的就是下面这八件事。'
-             '分数越高表示「证据越充分、表现越好」。</p>')
+             '有证据的维度才给分；标为「未覆盖」的维度不下结论。</p>')
     for d in notes["dimensions"]:
-        p.append(_card(d["label"], f'{d["score"]:.1f} 分',
+        p.append(_card(d["label"], d["score_text"],
                         {"high": "表现较好", "mid": "尚有不足",
-                         "low": "需要优先处理"}[d["band"]],
+                         "low": "需要优先处理",
+                         "uncovered": "没有证据"}[d["band"]],
                         d["explain"], d["impact"], d["action"]))
     p.append('</div>')
 
@@ -911,7 +926,7 @@ def render_addendum_html(notes: dict) -> str:
         detail = f'{mark} — {g["impact"]}'
         if g.get("what") and not g["passed"]:
             detail += (f'<br>需要关注的是：{_esc(g["what"])}'
-                       f'（未收缩原始加权分 {_esc(g["raw_score"])} 分）')
+                       f'（旧口径对照分 {_esc(g["raw_score"])} 分）')
         p.append(_card(g["label"], "", "", g["explain"], detail, g["action"]))
     p.append('</div>')
 
@@ -1010,8 +1025,9 @@ def render_addendum_md(notes: dict) -> str:
       f'- **状态**：{o["status_explain"]}\n')
     A('\n### 4. 八个方面逐项说明\n')
     for d in notes["dimensions"]:
-        band = {"high": "表现较好", "mid": "尚有不足", "low": "需要优先处理"}[d["band"]]
-        A(f'\n**{d["label"]} {d["score"]:.1f} 分（{band}）**\n'
+        band = {"high": "表现较好", "mid": "尚有不足",
+                "low": "需要优先处理", "uncovered": "没有证据"}[d["band"]]
+        A(f'\n**{d["label"]} {d["score_text"]}（{band}）**\n'
           f'- 这是说：{d["explain"]}\n'
           f'- 实际影响：{d["impact"]}\n'
           f'- 建议：{d["action"]}\n')
@@ -1022,7 +1038,7 @@ def render_addendum_md(notes: dict) -> str:
         A(f'\n**{g["label"]} — {"✓ 通过" if g["passed"] else "✗ 未通过"}**\n'
           f'- 这是说：{g["explain"]}\n'
           f'- 实际影响：{g["impact"]}\n'
-          + (f'- 需要关注：{g["what"]}（未收缩原始加权分 {g["raw_score"]} 分）\n'
+          + (f'- 需要关注：{g["what"]}（旧口径对照分 {g["raw_score"]} 分）\n'
              if g.get("what") and not g["passed"] else "")
           + f'- 建议：{g["action"]}\n')
     A('\n### 6. 问题等级与问题清单逐条白话解释（原顺序、原等级、原文未改）\n')

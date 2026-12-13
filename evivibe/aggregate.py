@@ -432,9 +432,12 @@ def aggregate(
             "score_floor": score_floor,
             "score_floor_applied": floor_applied,
             "score_formula": (f"{coverage:.2f}×实测分 + "
-                             f"{1 - coverage:.2f}×未观测保守分 {unknown_prior:.0f}"
+                             f"{1 - coverage:.2f}×保守先验 {unknown_prior:.0f}"
                              + (f"；实测分过低时取保守基线分 {score_floor:.0f}"
                                 if floor_applied else "")),
+            "baseline_note": ("未观测维度不单独给分；维度分里的 85 是旧版"
+                              "「默认优秀」填充的审计对照值，不出现在报告中，"
+                              "也不计入总分。"),
             "n_evidence": len(evidence),
             "n_behavioural_evidence": sum(
                 1 for e in evidence if e.kind in _BEHAVIOURAL_KINDS),

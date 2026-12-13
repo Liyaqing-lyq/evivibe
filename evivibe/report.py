@@ -80,6 +80,8 @@ def render_markdown(report: EvaluationReport) -> str:
     for dim, ds in sorted(report.dimension_scores.items()):
         if report.status == "gated":
             shown = "—" if dim in ("functionality", "reliability") else ds.score
+        elif getattr(ds, "score_kind", "measured") == "baseline":
+            shown = "—（未覆盖）"
         else:
             shown = ds.score
         lines.append(f"| {DIMENSION_LABELS.get(dim, dim)} | {shown} "

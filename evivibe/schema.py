@@ -195,7 +195,8 @@ class DimensionScore:
     confidence: float             # 0..1
     finding_count: int = 0
     # Whether this score is backed by evidence actually observed for THIS
-    # work.  An unmeasured dimension keeps a neutral baseline (85) but must
+    # work.  An unmeasured dimension keeps a legacy audit value (85, the old
+    # "assume good" filler) that is never displayed as a score; reports show
     # never be presented as if it had been tested -- that was the source of
     # near-identical reports for structurally different submissions.
     measured: bool = True
