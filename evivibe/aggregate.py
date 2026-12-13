@@ -374,6 +374,16 @@ def aggregate(
         "unknown_dimension_prior", 70.0))
     shrunk = coverage * observed + (1 - coverage) * unknown_prior
 
+    # A submitted archive always yields structural evidence, so even a heavily
+    # penalised work is a partial measurement.  Report the conservative baseline
+    # when the shrunk score would collapse; the floor and its trigger are kept
+    # in coverage_detail so the number stays auditable and the dimension-level
+    # deductions remain visible.
+    score_floor = float(cfg.get("scoring", {}).get("score_floor", 40.0))
+    score_floor = max(0.0, min(100.0, score_floor))
+    floor_applied = shrunk < score_floor
+    final_score = max(shrunk, score_floor)
+
     # Gates are risk flags, not a score override.  A critical finding already
     # lowers its own dimension; zeroing the total on top of that punishes the
     # same evidence twice and makes unrelated works collapse to an opaque 0.
@@ -396,7 +406,7 @@ def aggregate(
         work_id=work_id,
         gates=gates,
         dimension_scores=dim_scores,
-        weighted_score=shrunk,
+        weighted_score=final_score,
         status=status,
         findings=all_findings,
         evidence=evidence,
@@ -418,8 +428,12 @@ def aggregate(
             "uncovered_dimensions": [d for d in DIMENSIONS if d not in measured],
             "behavioural_coverage": round(behavioural_coverage, 4),
             "unknown_dimension_prior": unknown_prior,
+            "score_floor": score_floor,
+            "score_floor_applied": floor_applied,
             "score_formula": (f"{coverage:.2f}×实测分 + "
-                             f"{1 - coverage:.2f}×未观测保守分 {unknown_prior:.0f}"),
+                             f"{1 - coverage:.2f}×未观测保守分 {unknown_prior:.0f}"
+                             + (f"；实测分过低时取保守基线分 {score_floor:.0f}"
+                                if floor_applied else "")),
             "n_evidence": len(evidence),
             "n_behavioural_evidence": sum(
                 1 for e in evidence if e.kind in _BEHAVIOURAL_KINDS),

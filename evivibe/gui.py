@@ -2953,7 +2953,7 @@ async function runEval(w, btn) {
       res.innerHTML = '<div class="err">出错：' + esc(r.error) + '</div>';
       document.getElementById('ip-chat').innerHTML = ipMsg({tag:'出错了',
         body:'<div class="say">这次审计没能跑完，报错信息在上方。</div>' +
-          ipActions([{text:'要不要先练练题', href:'javascript:void(0)',
+          ipActions([{text:'去练习场', href:'javascript:void(0)',
                        onclick:"goto('practice');return false", cls:'primary'}])});
       return;
     }
