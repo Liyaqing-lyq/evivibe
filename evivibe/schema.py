@@ -230,6 +230,7 @@ class EvaluationReport:
     gate_explanation: List[Dict[str, str]] = field(default_factory=list)
     sample_kind: str = "submitted"     # submitted | builtin
     discrimination: Dict[str, Any] = field(default_factory=dict)
+    submission_profile: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def gate_passed(self) -> bool:
@@ -257,6 +258,7 @@ class EvaluationReport:
             "gate_explanation": self.gate_explanation,
             "sample_kind": self.sample_kind,
             "discrimination": self.discrimination,
+            "submission_profile": self.submission_profile,
         }
 
     def save(self, path: str) -> None:
@@ -283,6 +285,7 @@ class EvaluationReport:
         rep.gate_explanation = d.get("gate_explanation", [])
         rep.sample_kind = d.get("sample_kind", "submitted")
         rep.discrimination = d.get("discrimination", {})
+        rep.submission_profile = d.get("submission_profile", {})
         return rep
 
 

@@ -19,7 +19,8 @@ from typing import Dict, List, Optional, Tuple
 
 from . import config as config_mod
 from .analyzers import (code_metrics, process_features, runtime_probe,
-                        security_scan, semantic_defects, work_fingerprint)
+                        security_scan, semantic_defects, submission_profile,
+                        work_fingerprint)
 from .aggregate import aggregate
 from .gates import evaluate_gates
 from .io import load_runtime_trace, load_tasks, load_work
@@ -31,7 +32,8 @@ from .runners.replay import ReplayRunner
 from .schema import EvaluationReport, Evidence, Finding
 
 
-def _scope_note(work_dir: str) -> Tuple[List[Evidence], List[Finding]]:
+def _scope_note(work_dir: str,
+                profile: Optional[Dict] = None) -> Tuple[List[Evidence], List[Finding]]:
     """Say plainly when there is nothing of the work's own to review.
 
     A compiled trial build contains PyInstaller DLLs, seed examples and PR
@@ -52,7 +54,10 @@ def _scope_note(work_dir: str) -> Tuple[List[Evidence], List[Finding]]:
         detail=("包里只有可执行文件和随包附带的示例、运行库与数据，"
                 "没有属于作品本身的源码。系统不会拿示例作品的问题来代评，"
                 "因此本次证据覆盖率偏低，分数按「未观测保守值」给出，"
-                "不能当作对这个程序的质量结论；要正式评测请提交源码包。"),
+                "是证据受限下的保守下界，不能当作对这个程序的质量结论；"
+                + ("本次按" + str((profile or {}).get("review_scope", "运行实测口径"))
+                   + "评测，与源码目录口径的分数不直接可比；" if profile else "")
+                + "要正式评测请提交源码包。"),
         evidence_ids=[ev.id], confidence=0.4, reviewer="scope")
     return [ev], [fd]
 
@@ -67,6 +72,12 @@ def evaluate_work(
     cfg = cfg or config_mod.load_config()
     work = load_work(work_dir)
     tasks = load_tasks(tasks_path)
+
+    # ---- input triage ---------------------------------------------------------
+    # Describe the submission shape before any analyzer applies its own
+    # convention about what counts as source. The profile travels with the
+    # report so the review scope is auditable instead of implicit.
+    profile = submission_profile.describe(work_dir)
 
     # ---- deterministic probes ------------------------------------------------
     code_ev, code_fd = code_metrics.analyze_code(work_dir, cfg)
@@ -100,7 +111,7 @@ def evaluate_work(
     else:
         fp_ev = []
 
-    scope_ev, scope_fd = _scope_note(work_dir)
+    scope_ev, scope_fd = _scope_note(work_dir, profile)
     if scope_ev:
         # With no source of its own, "no dependency manifest" / "low comment
         # ratio" are statements about an empty tree, not defects of this
@@ -134,7 +145,8 @@ def evaluate_work(
     report = aggregate(
         work_id=work.work_id, reviews=reviews, evidence=evidence,
         task_results=task_results, gates=gates, cfg=cfg,
-        reviewers=[r.name for r in reviewers])
+        reviewers=[r.name for r in reviewers],
+        submission_profile=profile)
     return report
 
 
@@ -166,10 +178,12 @@ def evaluate_and_write(
     html_path = os.path.join(out_dir, f"{report.work_id}.html")
     report.save(json_path)
     bg = background_from_work(work_dir)
+    scope_note = submission_profile.scope_statement(report.submission_profile)
     with open(md_path, "w", encoding="utf-8") as fh:
         fh.write(render_markdown(report))
-        fh.write(render_addendum_md(build_notes(report, background=bg)))
-    write_html(report, html_path, work_dir=work_dir)
+        fh.write(render_addendum_md(build_notes(
+            report, background=bg, scope_note=scope_note)))
+    write_html(report, html_path, work_dir=work_dir, scope_note=scope_note)
     return report, json_path, md_path, html_path
 
 

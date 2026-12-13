@@ -119,15 +119,22 @@ def _import_work(filename: str, payload: bytes) -> dict:
         except (OSError, ValueError):
             continue
         if meta.get("import_sha256") == digest:
+            from .analyzers import submission_profile
+            existing_dir = os.path.join(works_root, name)
+            profile = submission_profile.load_from_manifest(existing_dir)
             return {
                 "work_id": meta.get("work_id", name),
                 "title": meta.get("title", name),
-                "dir": os.path.join(works_root, name).replace("\\", "/"),
+                "dir": existing_dir.replace("\\", "/"),
                 "root": "works",
                 "requirement": meta.get("requirement", ""),
                 "created_manifest": False,
                 "existing": True,
                 "work_count": _count_works(),
+                "submission_profile": profile,
+                "scope_label": profile.get("review_scope", ""),
+                "scope_hint": submission_profile.short_hint(profile),
+                "comparable": profile.get("comparable", True),
             }
 
     target = os.path.join(works_root, stem)
@@ -171,6 +178,12 @@ def _import_work(filename: str, payload: bytes) -> dict:
         shutil.rmtree(target, ignore_errors=True)
         raise ValueError("压缩包里没有可用的源文件")
 
+    # Triage the submission shape right after extraction: the analyzers
+    # downstream assume a readable source tree, so record which review scope
+    # applies and make that assumption visible to the submitter.
+    from .analyzers import submission_profile
+    profile = submission_profile.describe(target)
+
     manifest = os.path.join(target, "work.json")
     created_manifest = not os.path.exists(manifest)
     if created_manifest:
@@ -198,6 +211,7 @@ def _import_work(filename: str, payload: bytes) -> dict:
         else:
             stub["import_sha256"] = digest
     if stub is not None:
+        stub["submission_profile"] = profile
         with open(manifest, "w", encoding="utf-8") as fh:
             json.dump(stub, fh, ensure_ascii=False, indent=2)
 
@@ -210,6 +224,10 @@ def _import_work(filename: str, payload: bytes) -> dict:
         "created_manifest": created_manifest,
         "existing": False,
         "work_count": _count_works(),
+        "submission_profile": profile,
+        "scope_label": profile.get("review_scope", ""),
+        "scope_hint": submission_profile.short_hint(profile),
+        "comparable": profile.get("comparable", True),
     }
 
 
@@ -303,8 +321,11 @@ def _refresh_report_with_disputes(work_id: str) -> None:
             if os.path.isdir(candidate):
                 work_dir = candidate
                 break
+        from .analyzers import submission_profile
         write_html(report, os.path.join(_STATE["out_dir"], f"{work_id}.html"),
-                   store.by_work(work_id), work_dir=work_dir)
+                   store.by_work(work_id), work_dir=work_dir,
+                   scope_note=submission_profile.scope_statement(
+                       report.submission_profile))
     except (OSError, ValueError, KeyError):
         return
 
@@ -355,8 +376,11 @@ def _plain_notes(work_id: str) -> dict:
             if os.path.isdir(cand):
                 work_dir = cand
                 break
+        from .analyzers import submission_profile
         notes = client_notes.build_notes(
-            report, background=client_notes.background_from_work(work_dir))
+            report, background=client_notes.background_from_work(work_dir),
+            scope_note=submission_profile.scope_statement(
+                report.submission_profile))
         messages = []
         messages.append({
             "kind": "intro", "title": "这次评测说明了什么",
@@ -1966,8 +1990,8 @@ _PAGE = r"""<!DOCTYPE html>
       </svg>
     </div>
     <div class="drop-copy">
-      <div class="drop-title" id="drop-title">拖入源码 .zip</div>
-      <div class="drop-sub">或选择文件导入 · 自动解压到 works/ · 最大 80 MB</div>
+      <div class="drop-title" id="drop-title">拖入作品 .zip</div>
+      <div class="drop-sub">或选择文件导入 · 源码包、单页应用、编译产物均可 · 系统会注明本次评测口径 · 最大 80 MB</div>
     </div>
     <div class="drop-actions">
       <button id="pick">选择文件</button>
@@ -3461,6 +3485,7 @@ async function upload(file) {
       ? '这份源码已经导入过（' + d.title + '），没有重复创建目录；直接点它的「评测」即可'
       : '已导入「' + d.title + '」→ works/' + d.work_id +
         (d.created_manifest ? '（已自动生成 work.json，建议先补充需求描述）' : '');
+    if (d.scope_hint) { statusEl.textContent += ' · ' + d.scope_hint; }
     if (!d.existing && Number(d.work_count) >= 30) {
       statusEl.textContent += ' · 当前已有 ' + d.work_count +
         ' 份作品，不用的卡片可以拖进垃圾桶收起来';

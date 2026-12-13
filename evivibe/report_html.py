@@ -192,7 +192,16 @@ def _validity_html(report) -> str:
     uncovered = detail.get("uncovered_dimensions", [])
     fmt = detail.get("score_formula",
                      f"{cov:.2f}×实测分 + {1 - cov:.2f}×未观测保守分 {prior}")
-    lines = [
+    profile = getattr(report, "submission_profile", {}) or {}
+    lines = []
+    if profile:
+        lines.append('<div class="vrow"><b>本次评测口径</b> '
+                     + html.escape(str(profile.get("review_scope", "")))
+                     + f' · 可评审源码 {profile.get("n_in_scope_source_files", 0)} 个'
+                     + ('' if profile.get("comparable", True)
+                        else ' · 与源码目录口径不可直接横向比较')
+                     + '</div>')
+    lines += [
         f'<div class="vrow"><b>证据覆盖率</b> {cov * 100:.0f}% '
         f'（{len(measured)}/8 个维度有证据，'
         f'其中 {detail.get("behavioural_coverage", 0) * 100:.0f}% 的权重来自真实运行/交互证据）</div>',
@@ -204,6 +213,8 @@ def _validity_html(report) -> str:
         lines.append('<div class="vrow"><b>未覆盖维度</b> '
                      + "、".join(html.escape(_DIM_LABELS.get(d, d)) for d in uncovered)
                      + f'：按 {prior} 分保守假设计入，不按「默认优秀」给分。</div>')
+        lines.append('<div class="vrow">本分数是证据受限条件下的保守下界，'
+                     '不构成质量上限判断；补齐源码或运行记录后复测可更新结论。</div>')
     for e in (getattr(report, "gate_explanation", []) or []):
         lines.append(
             f'<div class="vexp"><b>风险说明 · {html.escape(str(e.get("label", "")))}</b>'

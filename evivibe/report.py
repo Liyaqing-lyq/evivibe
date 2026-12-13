@@ -40,6 +40,16 @@ def render_markdown(report: EvaluationReport) -> str:
                      f"`{report.weighted_score:.1f} / 100`**")
     lines.append("")
 
+    # ---- review scope ------------------------------------------------------
+    profile = getattr(report, "submission_profile", {}) or {}
+    if profile:
+        lines.append(f"> **本次评测口径**：{profile.get('review_scope', '')} · "
+                     f"可评审源码 {profile.get('n_in_scope_source_files', 0)} 个。"
+                     "分数是证据受限条件下的保守下界，不构成质量上限判断。")
+        if profile.get("comparable") is False:
+            lines.append("> 该口径与源码目录口径的分数不可直接横向比较。")
+        lines.append("")
+
     # ---- gates ------------------------------------------------------------
     lines.append("## 1. Risk checks (no longer override the total score)")
     lines.append("")

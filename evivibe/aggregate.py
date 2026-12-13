@@ -316,6 +316,7 @@ def aggregate(
     gates: List[GateResult],
     cfg: Dict,
     reviewers: List[str] | None = None,
+    submission_profile: Dict | None = None,
 ) -> EvaluationReport:
     """Run the full aggregation pipeline and produce the final report."""
     reviews = apply_evidence_policy(reviews, evidence, cfg)
@@ -437,10 +438,13 @@ def aggregate(
             "n_evidence": len(evidence),
             "n_behavioural_evidence": sum(
                 1 for e in evidence if e.kind in _BEHAVIOURAL_KINDS),
+            "review_scope": (submission_profile or {}).get("review_scope", ""),
+            "comparable": (submission_profile or {}).get("comparable", True),
         },
         gate_explanation=_gate_explanations(
             gates, evidence, all_findings, task_results, raw),
         sample_kind=sample_kind,
+        submission_profile=submission_profile or {},
         discrimination={
             "dimension_signature": signature,
             "signature_digest": sig_digest,
