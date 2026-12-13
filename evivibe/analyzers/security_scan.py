@@ -10,8 +10,10 @@ line, plus a Finding whose evidence binding makes it gate-eligible.
 
 from __future__ import annotations
 
+import io
 import os
 import re
+import tokenize
 from typing import Dict, List, Tuple
 
 from ..schema import Evidence, Finding
@@ -79,6 +81,89 @@ _PLACEHOLDER = re.compile(
     r"sample[-_]?key|xxx)")
 _SECRET_VALUE = re.compile(r"[\"']([^\"']+)[\"']")
 
+# These rules describe *code calls*. A regex hit inside a string literal, a
+# docstring or a comment is not a call: it is the text of a rule catalogue, a
+# teaching example or an explanation. Text-oriented rules (secret-key,
+# private-key, mixed-content, py-sql-concat) must keep seeing literals.
+_CODE_CALL_PATTERNS = frozenset({
+    "py-eval", "py-exec", "py-pickle", "py-shell-true", "py-os-system",
+    "py-flask-debug", "py-md5", "py-jwt-none",
+    "js-eval", "js-innerhtml", "js-document-write",
+})
+
+
+_TOKEN_NAMES = {v: k for k, v in vars(tokenize).items()
+               if k.isupper() and isinstance(v, int)}
+
+
+def _py_code_only_lines(lines):
+    """Use the Python tokenizer so docstrings, challenge banks and f-strings
+    are masked exactly, without a hand-rolled quote state machine that can
+    swallow the rest of a file and hide real calls."""
+    out = [list(line) for line in lines]
+    try:
+        for tok in tokenize.generate_tokens(
+                io.StringIO("".join(lines)).readline):
+            name = _TOKEN_NAMES.get(tok.type, "")
+            if (tok.type != tokenize.STRING
+                    and tok.type != tokenize.COMMENT
+                    and not name.startswith("FSTRING")):
+                continue
+            (srow, scol), (erow, ecol) = tok.start, tok.end
+            for r in range(srow, erow + 1):
+                if r - 1 >= len(out):
+                    break
+                row = out[r - 1]
+                a = scol if r == srow else 0
+                b = ecol if r == erow else len(row)
+                for c in range(a, min(b, len(row))):
+                    if row[c] != "\n":
+                        row[c] = " "
+    except (tokenize.TokenError, IndentationError, SyntaxError,
+            ValueError, IndexError):
+        return list(lines)
+    return ["".join(row) for row in out]
+
+
+def _plain_code_only_lines(lines):
+    """Per-line masking for JS/TS/Vue/HTML: no cross-line string state."""
+    out = []
+    for line in lines:
+        buf = list(line)
+        n = len(line)
+        i = 0
+        while i < n:
+            c = line[i]
+            if c in "\"'`":
+                quote = c
+                j = i + 1
+                while j < n:
+                    if line[j] == "\\":
+                        j += 2
+                        continue
+                    if line[j] in (quote, "\n"):
+                        break
+                    j += 1
+                for k in range(i, min(j + 1, n)):
+                    if buf[k] != "\n":
+                        buf[k] = " "
+                i = min(j + 1, n)
+                continue
+            if c == "#" or (c == "/" and i + 1 < n and line[i + 1] == "/"):
+                for k in range(i, n):
+                    if buf[k] != "\n":
+                        buf[k] = " "
+                break
+            i += 1
+        out.append("".join(buf))
+    return out
+
+
+def _code_only_lines(lines, is_python=False):
+    """Mask string literals and comments, keeping line count and offsets."""
+    return (_py_code_only_lines(lines) if is_python
+            else _plain_code_only_lines(lines))
+
 
 def _secret_key_context(rel: str, line: str) -> str:
     """Distinguish a production credential from a test fixture / placeholder."""
@@ -107,7 +192,10 @@ def scan_security(work_path: str,
             try:
                 with open(path, "r", encoding="utf-8",
                           errors="replace") as fh:
-                    for lineno, line in enumerate(fh, 1):
+                    lines = fh.readlines()
+                code_lines = _code_only_lines(lines, is_python=(ext == ".py"))
+                for lineno, (line, code_line) in enumerate(
+                        zip(lines, code_lines), 1):
                         stripped = line.strip()
                         if not stripped or stripped.startswith(("#", "//", "*")):
                             continue
@@ -115,7 +203,9 @@ def scan_security(work_path: str,
                             langs = _PAT_LANGS[pid]
                             if langs != {"any"} and lang not in langs:
                                 continue
-                            if rx.search(line):
+                            scan_line = (code_line if pid in _CODE_CALL_PATTERNS
+                                         else line)
+                            if rx.search(scan_line):
                                 rel = os.path.relpath(path, work_path)
                                 context = (_secret_key_context(rel, stripped)
                                            if pid == "secret-key" else "production")
